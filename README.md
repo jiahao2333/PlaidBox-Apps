@@ -11,7 +11,7 @@
 [![ABI](https://img.shields.io/badge/ABI-GLIBC%20%E2%89%A4%202.34%20%7C%20Static%20musl%20%7C%20Zero%20AVX2-3b82f6?style=flat-square)](.github/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-dc2626?style=flat-square)](LICENSE)
 
-[PlaidBox 商店主仓库](https://github.com/jiahao2333/PlaidBox) · [应用列表](#-应用全景矩阵) · [构建与打包](#-构建与离线签名打包) · [贡献与实车测试规范](CONTRIBUTING.md)
+[PlaidBox 商店主仓库](https://github.com/jiahao2333/PlaidBox) · [应用列表](#-应用全景矩阵) · [工具箱自定义工坊指南](docs/TOOLBOX_CUSTOM_STUDIO_GUIDE_CN.md) · [构建与打包](#-构建与离线签名打包) · [贡献与实车测试规范](CONTRIBUTING.md)
 
 </div>
 
@@ -34,7 +34,7 @@
 
 | 应用 ID | 应用名称 | 权限等级 | 挂载形态 (`surfaces`) | 伴生引擎 / 运行时 | 核心能力简介 |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| **`tesla.toolbox`** | **特斯拉工程工具箱** | `L4` | Dock + 顶栏 + 开关 | 纯 Bash + 独立 `sshd` | 车主独立 SSH、停止拉取 OTA 与安全清包、开关重启持久化恢复、服务/工厂模式快捷护栏、全量 DataValue 探针 |
+| **`tesla.toolbox`** | **特斯拉工程工具箱** | `L4` | Dock + 顶栏 + 开关 | 纯 Bash + 独立 `sshd` + 纯 C11 `toolbox-paird` | **模块化「自定义工坊」**（多按钮/内嵌参数/可选自动维持/顶栏子开关/手机扫码与链接及 U 盘导入 `.tbpack.json`）、**全域无限制 DataValue 跨总线读写**、OTA 三层拦截清包、车主独立 SSH、工程与工厂模式安全护栏 |
 | **`carplay.native`** | **PlaidBox 原生 CarPlay** | `L4` | Dock + 顶栏 + 开关 | 静态 Rust `carplay-d` (`x86_64-musl`) | 纯软件离线 MFi 零盒子 Apple CarPlay：支持有线 USB（`nusb`）+ 车机自建 `ve-cp0` 5GHz/2.4GHz 并发热点 + 原车蓝牙零外设无线 CarPlay、H.264/AAC-LC 实时解码与滚轮切歌 |
 | **`zerotier.one`** | **ZeroTier 车载异地组网** | `L4` | Dock + 顶栏 + 开关 | 官方原生 `zerotier-one` + `/dev/net/tun` | 100% 纯原生内置引擎异地虚拟局域网，支持触屏 16 进制键盘换网、S3 休眠唤醒自动续连、顶栏无边框实时 IP 胶囊 |
 | **`tailscale.vpn`** | **Tailscale / Headscale 组网** | `L4` | Dock + 顶栏 + 开关 | 静态 Go `tailscaled` (`GOAMD64=v1`) | 单二进制 Multicall 静态引擎，支持车屏扫码登录、AuthKey、自建 Headscale、Tailscale SSH 与顶栏胶囊状态监控 |
@@ -54,11 +54,15 @@ PlaidBox-Apps/
 │   ├── tailscale.vpn/           #   Tailscale / Headscale 异地组网 (L4)
 │   ├── root.cockpit/            #   Root Cockpit 文件管理器与真终端 (L4)
 │   └── sys.hud/                 #   顶栏算力与网速微胶囊 (L4 无头插件)
+├── docs/
+│   └── TOOLBOX_CUSTOM_STUDIO_GUIDE_CN.md  # 工具箱「自定义工坊」与 .tbpack.json 功能包完全指南
 ├── src/
 │   ├── cockpit_daemon.c         # root.cockpit 纯 C11 伴生守护源码
+│   ├── toolbox_paird.c          # tesla.toolbox 手机扫码工作台纯 C11 临时配对守护源码
 │   └── carplay-d/               # carplay.native 纯 Rust 静态 musl 引擎源码
 ├── scripts/
 │   ├── build_cockpit_bin.sh     # 编译并审计 cockpit-d (GLIBC<=2.34, Zero-AVX2)
+│   ├── build_toolbox_bin.sh     # 编译并审计 toolbox-paird (GLIBC<=2.34, Zero-AVX2)
 │   ├── build_tailscale_bin.sh   # 交叉编译静态 Go multicall tailscaled (GOAMD64=v1)
 │   ├── build_carplay_bin.sh     # 编译静态 Rust musl carplay-d 并执行有线/无线回路自检
 │   └── pack_all.sh              # 一键签名打包全部 6 款应用并可选构建静态软件源
@@ -77,8 +81,9 @@ PlaidBox-Apps/
 > 所有二进制均严格面向 **Linux `x86_64` 通用指令集（零 AVX2）**，确保同时兼容 AMD Ryzen (`infoz`) 与 Intel Atom (`ice`) 车机：
 
 ```bash
-# 1) 编译 root.cockpit 伴生 C11 守护进程（建议 Ubuntu 22.04 / glibc <= 2.34 环境）
+# 1) 编译 root.cockpit 与 tesla.toolbox 伴生 C11 守护进程（建议 Ubuntu 22.04 / glibc <= 2.34 环境）
 bash scripts/build_cockpit_bin.sh
+bash scripts/build_toolbox_bin.sh
 
 # 2) 编译 tailscale.vpn 静态 Go Multicall 引擎（需要 Go 1.24+）
 bash scripts/build_tailscale_bin.sh
@@ -109,7 +114,8 @@ REPO_BASE_URL="https://your-org.github.io/plaidbox-apps-repo" \
 bash scripts/pack_all.sh dist
 ```
 
-详细的软件开发规范与第三方源托管教程，请阅读主仓库文档：
+详细的开发、自定义功能包编写与第三方源托管教程：
+- **[特斯拉工程工具箱 · 自定义工坊与 `.tbpack.json` 完全指南](docs/TOOLBOX_CUSTOM_STUDIO_GUIDE_CN.md)**（零代码 / Shell / DataValue 卡片开发与手机扫码分享）
 - [PlaidBox 车机软件开发完全指南](https://github.com/jiahao2333/PlaidBox/blob/main/docs/APP_DEVELOPMENT_GUIDE_CN.md)
 - [5 分钟快速新建与托管第三方签名软件源](https://github.com/jiahao2333/PlaidBox/blob/main/docs/THIRD_PARTY_REPO_QUICKSTART_CN.md)
 
