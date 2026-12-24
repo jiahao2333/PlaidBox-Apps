@@ -1,0 +1,35 @@
+{
+    "zerotier.one": {
+        "title": "ZeroTier",
+        "url": "http://127.0.0.1:49508/",
+        "platforms": [
+            "ice",
+            "infoz",
+            "krk2e"
+        ],
+        "useBrowserDeepLink": false,
+        "allowedUrls": [
+            "^http[s]*://localhost:49508/.*",
+            "^http[s]*://127\\.0\\.0\\.1:49508/.*",
+            "^http[s]*://localhost:29941/.*",
+            "^http[s]*://127\\.0\\.0\\.1:29941/.*"
+        ],
+        "showLoading": false,
+        "iconImage": "./icon.png",
+        "buttonImage": "",
+        "showInLauncher": true,
+        "appIconIsVisibleExpression": "{true}",
+        "allowInDrive": true,
+        "canMaximizeAppWindow": true,
+        "showAppWindowTopBar": true,
+        "appWindowDefaultOpensToMaximized": false,
+        "appWindowDefaultOpensToWindowed": true,
+        "isBackgroundMainlyDark": true,
+        "appWindowBackgroundColorDefinition": "#0b101b #0b101b #0b101b",
+        "verticalOffsetForTopAppWindowBar": 60,
+        "allowedWithBaseConnectivity": true,
+        "zoom": {
+            "default": 0.0
+        }
+    }
+}

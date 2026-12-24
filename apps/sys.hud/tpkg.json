@@ -1,0 +1,53 @@
+{
+  "schema": "tesla-tpkg/v2",
+  "app_id": "sys.hud",
+  "name": "顶栏算力与网速微胶囊",
+  "launcher_title_ascii": "Sys HUD",
+  "summary": "纯顶栏状态胶囊组件（无 Dock 图标、免刷新车机 UI 秒装秒用）：实时监测车机 CPU 负载、APU 核心温度、内存占用与实时网速，点击可切换样式。",
+  "category": "tools",
+  "type": "webapp",
+  "surfaces": [
+    "statusbar"
+  ],
+  "version": "1.2.1",
+  "glyph": "顶栏",
+  "color": "linear-gradient(135deg,#2563eb,#06b6d4)",
+  "permission_level": "L4",
+  "permissions": [
+    "net.internet",
+    "vehicle.bridge_9010",
+    "vehicle.dv_read",
+    "fs.usb_media",
+    "fs.persistent_rw",
+    "host.root_exec",
+    "host.companion_service",
+    "drive.allow_in_drive"
+  ],
+  "runtime": {
+    "allow_in_drive": true,
+    "network_mode": "internet",
+    "allowed_domains": [],
+    "cgroup_memory_mb": 512
+  },
+  "compatibility": {
+    "platforms": [
+      "infoz",
+      "ice"
+    ],
+    "fw_min": "2024.14",
+    "fw_max": "",
+    "min_chromium": 0,
+    "vehicles": [
+      "3",
+      "y",
+      "s",
+      "x",
+      "ct"
+    ],
+    "orientations": [
+      "landscape",
+      "portrait"
+    ]
+  },
+  "changelog": "v1.2.1 适配实车 Tesla AppArmor (usr.bin.jq) 纯管道模式与 0 字节配置自愈，确保实车顶栏算力与温度微胶囊稳定刷新"
+}

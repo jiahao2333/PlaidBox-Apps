@@ -1,0 +1,62 @@
+{
+  "schema": "tesla-tpkg/v2",
+  "app_id": "tesla.toolbox",
+  "name": "特斯拉工程工具箱",
+  "launcher_title_ascii": "Toolbox",
+  "summary": "零补丁实车工程与维护旗舰：OTA 停止拉取三层拦截与刷写联锁安全清包、全量开关重启持久化恢复、车主独立 SSH 穿透（Wi-Fi/ZeroTier/Tailscale 动态防火墙/行车不断连/锁车防休眠）、服务/开发者/安全工厂模式、3秒极速软重载与 1400+ DataValue 实时总线探针。",
+  "category": "tools",
+  "type": "webapp",
+  "surfaces": [
+    "dock",
+    "statusbar",
+    "switch"
+  ],
+  "switch_meta": {
+    "title": "工程工具箱 · 车主 SSH 服务",
+    "subtitle_on": "车主独立 SSH 运行中 (:2222)",
+    "subtitle_off": "车主 SSH 服务已停止",
+    "default_enabled": true
+  },
+  "version": "1.1.2",
+  "min_store_version": "2.8.0",
+  "glyph": "TB",
+  "color": "linear-gradient(135deg,#e11d48,#2563eb)",
+  "permission_level": "L4",
+  "permissions": [
+    "net.internet",
+    "vehicle.bridge_9010",
+    "vehicle.dv_read",
+    "fs.usb_media",
+    "fs.persistent_rw",
+    "host.root_exec",
+    "host.companion_service",
+    "drive.allow_in_drive"
+  ],
+  "runtime": {
+    "allow_in_drive": true,
+    "network_mode": "internet",
+    "allowed_domains": [],
+    "cgroup_memory_mb": 512
+  },
+  "compatibility": {
+    "platforms": [
+      "infoz",
+      "ice"
+    ],
+    "fw_min": "2023.20",
+    "fw_max": "",
+    "min_chromium": 100,
+    "vehicles": [
+      "3",
+      "y",
+      "s",
+      "x",
+      "ct"
+    ],
+    "orientations": [
+      "landscape",
+      "portrait"
+    ]
+  },
+  "changelog": "v1.1.2 国行 2026 副驾行车娱乐模式彻底修复：同步解除 FEATURE_disablePassengerPlay 国行限制、启用 FEATURE_ignorePassengerPlaySeatSensor 免副驾座椅重力感应，并联动关闭 GUI_theaterIsLimitedToAudioOnly / GUI_rearTheaterIsLimitedToAudioOnly / GUI_browserIsLimitedToAudioOnly 放行行车游戏/剧院/浏览器视频；换挡进入 D 档即时保活巡检，防止 QtCar 切挡后自动重置。"
+}

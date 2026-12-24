@@ -1,0 +1,2158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>PlaidBox CarPlay</title>
+<script src="./qrcode.js"></script>
+<style>
+  :root {
+    --bg: #000000;
+    --panel: rgba(18, 22, 32, 0.92);
+    --card: rgba(255, 255, 255, 0.06);
+    --border: rgba(255, 255, 255, 0.13);
+    --text: #f8fafc;
+    --sub: #94a3b8;
+    --accent: #10b981;
+    --accent2: #38bdf8;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--text);
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  }
+  #stage {
+    position: fixed; inset: 0; width: 100vw; height: 100vh;
+    background: #000; display: flex; align-items: center; justify-content: center;
+  }
+  #cp-canvas {
+    width: 100%; height: 100%; display: block;
+    object-fit: contain; touch-action: none; background: #000;
+  }
+  /* Floating bottom-right gear button (1:1 matching reference video) */
+  #fab-gear {
+    position: fixed; right: 18px; bottom: 18px; z-index: 40;
+    width: 46px; height: 46px; border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.22);
+    background: rgba(15, 23, 42, 0.62);
+    color: rgba(255,255,255,0.92);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; backdrop-filter: blur(12px);
+    transition: opacity 0.45s ease, transform 0.15s ease, background 0.2s ease;
+  }
+  #fab-gear.dimmed { opacity: 0.20; }
+  #fab-gear:active { transform: scale(0.92); opacity: 1 !important; }
+  #fab-gear svg { width: 24px; height: 24px; }
+
+  /* Subtle live status badge (auto-hides 3s after streaming) */
+  #stream-pill {
+    position: fixed; top: 14px; right: 18px; z-index: 35;
+    padding: 6px 12px; border-radius: 999px;
+    background: rgba(15, 23, 42, 0.76); border: 1px solid var(--border);
+    font-size: 13px; color: #e2e8f0; display: flex; align-items: center; gap: 8px;
+    backdrop-filter: blur(10px); transition: opacity 0.45s ease;
+    pointer-events: none;
+  }
+  #stream-pill.hidden-fade { opacity: 0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); display: inline-block; }
+  .dot.ok { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .dot.blue { background: var(--accent2); box-shadow: 0 0 8px var(--accent2); }
+
+  /* Idle onboarding view when not yet streaming */
+  #idle-screen {
+    position: fixed; inset: 0; z-index: 20;
+    background: radial-gradient(circle at 20% 15%, rgba(16,185,129,0.16), transparent 45%),
+                radial-gradient(circle at 85% 80%, rgba(56,189,248,0.14), transparent 50%),
+                #060911;
+    display: flex; flex-direction: column; padding: 28px 34px; overflow-y: auto;
+  }
+  #idle-screen.hidden { display: none; }
+  .idle-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 22px; gap: 16px;
+  }
+  .brand-row { display: flex; align-items: center; gap: 14px; }
+  .brand-icon {
+    width: 52px; height: 52px; border-radius: 15px;
+    background: linear-gradient(135deg, #34d399, #059669);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 10px 28px rgba(16,185,129,0.35);
+  }
+  .brand-title { font-size: 26px; font-weight: 800; letter-spacing: -0.3px; }
+  .brand-sub { font-size: 14px; color: var(--sub); margin-top: 2px; }
+  .grid-2 { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; flex: 1; min-height: 0; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 20px; padding: 20px 22px; display: flex; flex-direction: column; gap: 14px;
+  }
+  .card h3 { margin: 0; font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .badge {
+    font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px;
+    background: rgba(255,255,255,0.1); color: #e2e8f0;
+  }
+  .badge.ok { background: rgba(16,185,129,0.22); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.45); }
+  .badge.warn { background: rgba(245,158,11,0.2); color: #fcd34d; border: 1px solid rgba(245,158,11,0.4); }
+  .badge.blue { background: rgba(56,189,248,0.2); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.4); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .btn {
+    border: 1px solid var(--border); border-radius: 12px; padding: 11px 16px;
+    background: rgba(255,255,255,0.08); color: var(--text);
+    font-size: 14px; font-weight: 700; cursor: pointer;
+    transition: transform 0.12s, background 0.18s;
+  }
+  .btn:active { transform: scale(0.96); }
+  .btn.primary { background: linear-gradient(135deg, #10b981, #059669); border-color: transparent; color: #fff; }
+  .btn.blue { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: transparent; color: #fff; }
+  .btn.danger { background: rgba(239,68,68,0.2); border-color: rgba(239,68,68,0.45); color: #fca5a5; }
+  .btn.active { background: rgba(16,185,129,0.26); border-color: #10b981; color: #a7f3d0; }
+  .btn.sm { padding: 8px 12px; font-size: 13px; border-radius: 10px; }
+  .hint { font-size: 13px; color: var(--sub); line-height: 1.55; }
+  .phase-box {
+    background: rgba(16,185,129,0.10); border: 1px solid rgba(16,185,129,0.30);
+    border-radius: 14px; padding: 14px 16px; font-size: 15px; font-weight: 600;
+    color: #d1fae5; display: flex; align-items: center; gap: 10px;
+  }
+  .log-box {
+    flex: 1; min-height: 140px; max-height: 280px; overflow-y: auto;
+    background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px; padding: 12px; font-family: ui-monospace, Menlo, monospace;
+    font-size: 12px; line-height: 1.5; color: #93c5fd; white-space: pre-wrap;
+  }
+  #qr-wrap {
+    display: none; align-items: flex-start; gap: 16px;
+    background: rgba(255,255,255,0.05); border-radius: 14px; padding: 12px 14px;
+    border: 1px solid rgba(56,189,248,0.35);
+  }
+  #qr-wrap.show { display: flex; }
+  #qr-canvas-box { background: #fff; padding: 8px; border-radius: 10px; flex-shrink: 0; line-height: 0; }
+  #qr-canvas-box svg { display: block; width: 148px; height: 148px; }
+  #qr-url-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+  /* Floating Toast Bar (replaces blocked window.alert in Tesla WebApp Chromium) */
+  #toast-bar {
+    position: fixed; top: 18px; left: 50%; transform: translateX(-50%) translateY(-16px);
+    z-index: 90; max-width: min(760px, 90vw); padding: 12px 20px; border-radius: 14px;
+    background: rgba(15, 23, 42, 0.94); border: 1px solid rgba(56,189,248,0.55);
+    color: #f8fafc; font-size: 14px; font-weight: 700; line-height: 1.45;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.55); backdrop-filter: blur(12px);
+    opacity: 0; pointer-events: none; transition: opacity 0.22s ease, transform 0.22s ease;
+    text-align: center;
+  }
+  #toast-bar.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #toast-bar.ok { border-color: rgba(16,185,129,0.75); background: rgba(6, 78, 59, 0.94); color: #ecfdf5; }
+  #toast-bar.warn { border-color: rgba(245,158,11,0.75); background: rgba(120, 53, 15, 0.94); color: #fffbeb; }
+  #toast-bar.err { border-color: rgba(239,68,68,0.8); background: rgba(127, 29, 29, 0.95); color: #fef2f2; }
+
+  /* In-app Touch Local File Browser (bypasses Tesla AllowFileSelectionDialogs=false) */
+  #local-mfi-box {
+    display: none; flex-direction: column; gap: 10px;
+    background: rgba(0,0,0,0.42); border: 1px solid rgba(56,189,248,0.3);
+    border-radius: 14px; padding: 14px;
+  }
+  #local-mfi-box.open { display: flex; }
+  .fs-path-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: rgba(255,255,255,0.05); border-radius: 10px; padding: 8px 12px;
+    font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #cbd5e1;
+    word-break: break-all;
+  }
+  .fs-auto-banner {
+    display: none; align-items: center; justify-content: space-between; gap: 10px;
+    background: rgba(16,185,129,0.18); border: 1px solid rgba(16,185,129,0.55);
+    border-radius: 12px; padding: 10px 12px; font-size: 13px; color: #d1fae5; font-weight: 700;
+  }
+  .fs-auto-banner.show { display: flex; }
+  .fs-list {
+    max-height: 210px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+    padding-right: 2px;
+  }
+  .fs-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 10px; padding: 8px 10px; font-size: 13px;
+  }
+  .fs-item.dir { cursor: pointer; }
+  .fs-item.dir:hover, .fs-item.dir:active { background: rgba(56,189,248,0.16); border-color: rgba(56,189,248,0.4); }
+  .fs-item.cert-hint { border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.08); }
+  .fs-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fs-sel-box {
+    background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 12px; font-size: 12px; color: #cbd5e1;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .b64-details { border-top: 1px solid var(--border); padding-top: 8px; }
+  .b64-details summary { cursor: pointer; font-size: 13px; color: var(--accent2); font-weight: 600; }
+  .b64-area {
+    width: 100%; min-height: 54px; margin-top: 6px; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--border); background: rgba(0,0,0,0.45); color: var(--text);
+    font-family: ui-monospace, Menlo, monospace; font-size: 11px; resize: vertical;
+  }
+
+  /* Slide-over Settings Drawer */
+  #drawer-mask {
+    position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.58);
+    backdrop-filter: blur(6px); display: none; justify-content: flex-end;
+  }
+  #drawer-mask.open { display: flex; }
+  #drawer {
+    width: min(540px, 92vw); height: 100%; background: var(--panel);
+    border-left: 1px solid var(--border); padding: 22px 24px;
+    display: flex; flex-direction: column; gap: 16px; overflow-y: auto;
+  }
+  .drawer-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-bottom: 12px; border-bottom: 1px solid var(--border);
+  }
+  .drawer-head h2 { margin: 0; font-size: 20px; font-weight: 800; }
+  .sec-title { font-size: 13px; font-weight: 700; color: var(--accent2); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 6px; }
+  .field-row { display: flex; flex-direction: column; gap: 6px; }
+  .field-row label { font-size: 13px; color: var(--sub); }
+  .input {
+    width: 100%; padding: 10px 12px; border-radius: 10px;
+    border: 1px solid var(--border); background: rgba(0,0,0,0.4);
+    color: var(--text); font-size: 14px; outline: none;
+  }
+  .input:focus { border-color: var(--accent); }
+  .bt-item {
+    display: flex; align-items: center; justify-content: space-between;
+    background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+    border-radius: 12px; padding: 10px 12px; font-size: 13px;
+  }
+  .selftest-banner {
+    position: fixed; top: 14px; left: 18px; z-index: 36;
+    padding: 8px 14px; border-radius: 12px;
+    background: rgba(2, 132, 199, 0.88); border: 1px solid rgba(125, 211, 252, 0.6);
+    color: #fff; font-size: 13px; font-weight: 700; display: none; align-items: center; gap: 10px;
+  }
+  .selftest-banner.show { display: flex; }
+  #audio-unlock-pill {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 42;
+    padding: 9px 18px; border-radius: 999px;
+    background: rgba(16, 185, 129, 0.92); border: 1px solid rgba(167, 243, 208, 0.8);
+    color: #fff; font-size: 14px; font-weight: 800;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.45); cursor: pointer;
+    display: none; align-items: center; gap: 8px;
+  }
+  #audio-unlock-pill.show { display: flex; }
+  .usb-diag-box {
+    background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.42);
+    border-radius: 12px; padding: 10px 12px; font-size: 12.5px; line-height: 1.5; color: #fde68a;
+  }
+  .usb-diag-box.ok {
+    background: rgba(16,185,129,0.12); border-color: rgba(16,185,129,0.45); color: #a7f3d0;
+  }
+  .usb-dev-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+</style>
+</head>
+<body>
+
+<div id="toast-bar" role="status" aria-live="polite"></div>
+
+<div id="stage">
+  <canvas id="cp-canvas"></canvas>
+  <audio id="cp-audio-el" autoplay playsinline style="display:none"></audio>
+</div>
+
+<div id="selftest-banner" class="selftest-banner">
+  <span>[自检模式] 真实 AirPlay ChaCha20 H.264 加密回路推流中</span>
+  <button class="btn sm danger" onclick="stopSelfTest()">停止自检</button>
+</div>
+
+<div id="audio-unlock-pill" onclick="ensureAudioReady(true)">🔊 轻触屏幕任意处开启车机音响</div>
+
+<div id="stream-pill"><span class="dot" id="pill-dot"></span><span id="pill-text">连接本地引擎...</span></div>
+
+<button id="fab-gear" aria-label="CarPlay 设置" onclick="openDrawer()">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="3.2"/>
+    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .66.39 1.26 1 1.51.2.09.42.14.65.14H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+  </svg>
+</button>
+
+<!-- Idle / Onboarding Screen -->
+<div id="idle-screen">
+  <div class="idle-header">
+    <div class="brand-row">
+      <div class="brand-icon">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg>
+      </div>
+      <div>
+        <div class="brand-title">PlaidBox 原生 CarPlay</div>
+        <div class="brand-sub">纯软件离线 MFi · 车机自建 5GHz 专属热点 + 原车蓝牙零外设无线 + 手套箱 USB 直连 · 60fps 全屏</div>
+      </div>
+    </div>
+    <div class="row">
+      <span class="badge blue" id="hdr-ver">carplay-d</span>
+      <button class="btn blue" onclick="startSelfTest()">运行协议回路自检</button>
+      <button class="btn" onclick="openDrawer()">高级设置 / 无线配对</button>
+    </div>
+  </div>
+
+  <div class="phase-box" id="idle-phase"><span class="dot" id="idle-dot"></span><span id="idle-phase-text">正在连接本地 carplay-d (:49530)...</span></div>
+
+  <div class="grid-2" style="margin-top:16px">
+    <div class="card">
+      <h3>① 离线 MFi 身份证书 <span class="badge warn" id="mfi-badge">检测中</span></h3>
+      <div class="hint" id="mfi-detail">纯软件 CarPlay 需一次性导入离线 MFi 私钥（<code>identity.pk8</code>）与证书链（<code>certificate.p7b</code>），校验通过后永久保存在 <code>/opt/games/var/Plugin.carplay.native/offline-mfi/</code>。</div>
+      <div class="row">
+        <button class="btn primary" onclick="scanUsbMfi()">一键扫描 U 盘导入</button>
+        <button class="btn blue" id="btn-qr-portal" onclick="toggleQrPortal()">手机扫码上传证书</button>
+        <button class="btn" id="btn-local-browser" onclick="toggleLocalBrowser()">车机本地选择</button>
+      </div>
+      <div id="local-mfi-box">
+        <div class="row" style="justify-content:space-between">
+          <div style="font-weight:700;font-size:14px;color:#7dd3fc">车机触屏文件浏览器（绕过原厂浏览器文件弹窗禁用）</div>
+          <button class="btn sm" onclick="toggleLocalBrowser(false)">收起</button>
+        </div>
+        <div class="row" id="fs-quick-roots"></div>
+        <div class="fs-path-bar">
+          <span id="fs-cur-path">正在读取目录...</span>
+          <div class="row" style="gap:6px;flex-shrink:0">
+            <button class="btn sm" id="btn-fs-up" onclick="browseLocalParent()">上级目录</button>
+            <button class="btn sm" onclick="browseLocalFs(fsCurrentPath)">刷新</button>
+          </div>
+        </div>
+        <div class="fs-auto-banner" id="fs-auto-banner">
+          <span>检测到此目录含完整 identity.pk8 + certificate.p7b</span>
+          <button class="btn sm primary" onclick="importAutoPair()">一键导入</button>
+        </div>
+        <div class="fs-list" id="fs-list"></div>
+        <div class="fs-sel-box">
+          <div>私钥 (identity.pk8)：<code id="fs-sel-key" style="color:#6ee7b7">未选择</code></div>
+          <div>证书 (certificate.p7b)：<code id="fs-sel-cert" style="color:#6ee7b7">未选择</code></div>
+        </div>
+        <div class="row">
+          <button class="btn sm primary" onclick="importSelectedLocalMfi()">导入所选文件并验签</button>
+          <button class="btn sm" onclick="clearLocalSelection()">清空已选</button>
+        </div>
+        <details class="b64-details">
+          <summary>备用方式：直接粘贴 Base64 导入证书</summary>
+          <textarea class="b64-area" id="b64-pk8" placeholder="粘贴 identity.pk8 的 Base64 内容"></textarea>
+          <textarea class="b64-area" id="b64-p7b" placeholder="粘贴 certificate.p7b 的 Base64 内容"></textarea>
+          <div class="row" style="margin-top:8px">
+            <button class="btn sm blue" onclick="uploadB64Mfi()">Base64 导入并验签</button>
+          </div>
+        </details>
+      </div>
+      <div id="qr-wrap">
+        <div id="qr-canvas-box"></div>
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:700;font-size:14px;color:#7dd3fc">请用手机浏览器扫码上传（<span id="qr-remain">300</span> 秒有效）</div>
+          <div class="hint" id="qr-url-text" style="word-break:break-all;margin-top:4px"></div>
+          <div id="qr-url-chips"></div>
+          <div class="hint" style="margin-top:6px;font-size:12px">提示：请确保手机与车机连在同一 Wi-Fi / 热点，或处于同一 ZeroTier / Tailscale 组网。</div>
+          <button class="btn sm danger" style="margin-top:8px" onclick="toggleQrPortal(false)">关闭临时端口</button>
+        </div>
+      </div>
+
+      <h3 style="margin-top:6px">② 连接方式（车机自建 5GHz 热点 + 原车蓝牙零外设无线 + 有线直连）<span class="badge warn" id="airplay-pair-badge">有线就绪</span></h3>
+      <div class="row" id="mode-btns">
+        <button class="btn sm" data-mode="auto" onclick="setMode('auto')">自动（有线 + 无线）</button>
+        <button class="btn sm" data-mode="wired" onclick="setMode('wired')">仅 USB 有线直连</button>
+        <button class="btn sm" data-mode="wireless" onclick="setMode('wireless')">无线 CarPlay</button>
+        <button class="btn sm" data-mode="lan_relay" onclick="setMode('lan_relay')">局域网桥接</button>
+      </div>
+      <div class="row" id="car-ap-idle-row" style="margin-top:2px">
+        <button class="btn sm primary" id="btn-car-ap-idle" onclick="toggleCarSoftAp()">开启车机 5GHz 专属热点</button>
+        <span class="badge" id="car-ap-badge">检测车机双频 Wi-Fi...</span>
+      </div>
+      <div class="row" id="native-bt-idle-row" style="margin-top:2px">
+        <button class="btn sm blue" id="btn-native-bt-idle" onclick="toggleNativeBluez()">开启原车蓝牙零外设无线模式</button>
+        <span class="badge" id="native-bt-badge">检测原车蓝牙栈...</span>
+      </div>
+      <div class="hint" id="conn-guide">
+        • <b>车机自建 5GHz 专属热点 + 原车蓝牙零外设无线（真正上车即连 · 推荐）</b>：① 保持上方「车机自建 5GHz 专属热点」开启（车机在 <code>ve-cp0</code> 独立发射 5GHz Ch149 热点，不影响车机 4G 联网与 Wi-Fi，且内置无网关 DHCP，<b>iPhone 连上后自动保持自身 5G 流量上网，彻底不用开手机个人热点</b>）；② 开启「原车蓝牙零外设无线模式」并在特斯拉原厂蓝牙菜单配对连接 iPhone，蓝牙 iAP2 会自动把热点凭证下发给手机实现秒连 60fps 无线 CarPlay。<br>
+        • <b>有线零盒子（即插即用 · 60fps + 车机音响）</b>：数据线插入<b>副驾手套箱 USB-A 口</b>（中控扶手箱与后排 Type-C 为纯充电口），解锁 iPhone 点「信任此电脑」即可直出车机音响，方向盘左滚轮调音量；也可继续使用手套箱免驱 USB 蓝牙棒或局域网桥接。
+      </div>
+      <div class="hint" id="hw-probe-line" style="color:#a7f3d0"></div>
+    </div>
+
+    <div class="card">
+      <h3>③ 实时引擎状态与握手日志 <span class="badge" id="usb-badge">USB: 检测中</span> <span class="badge" id="trust-badge" style="display:none">信任已配对</span></h3>
+      <div class="row">
+        <span class="badge" id="stat-codec">Codec: --</span>
+        <span class="badge" id="stat-fps">FPS: 0</span>
+        <span class="badge" id="stat-decode">解码: 自动</span>
+        <span class="badge" id="stat-audio">音频: 原车音响待命</span>
+        <button class="btn sm" onclick="recoverUsbPower()">重置手套箱 USB 供电</button>
+        <button class="btn sm" onclick="resetUsbTrust()">重置手机信任</button>
+        <button class="btn sm" onclick="sendAction('restart')">重启会话</button>
+      </div>
+      <div class="usb-diag-box" id="usb-diag-box">
+        <div id="usb-diag-text">正在扫描车机 USB 总线拓扑...</div>
+        <div class="usb-dev-tags" id="usb-dev-tags"></div>
+      </div>
+      <div class="log-box" id="log-box">等待本地守护进程响应...</div>
+    </div>
+  </div>
+</div>
+
+<!-- Settings Slide-Over Drawer -->
+<div id="drawer-mask" onclick="if(event.target===this)closeDrawer()">
+  <div id="drawer">
+    <div class="drawer-head">
+      <h2>PlaidBox CarPlay 设置中心</h2>
+      <button class="btn sm" onclick="closeDrawer()">收起</button>
+    </div>
+
+    <div class="sec-title">分辨率与全屏填充（原车 16:10 零黑边）</div>
+    <div class="row">
+      <button class="btn sm res-opt" data-w="1920" data-h="1200" onclick="pickRes(1920,1200)">1920×1200 (16:10 满屏)</button>
+      <button class="btn sm res-opt" data-w="1792" data-h="1120" onclick="pickRes(1792,1120)">1792×1120 (16:10 均衡)</button>
+      <button class="btn sm res-opt" data-w="1920" data-h="1080" onclick="pickRes(1920,1080)">1920×1080 (16:9 标准)</button>
+      <button class="btn sm" id="btn-canvas-fit" onclick="toggleCanvasFit()">画面填充: 等比原画</button>
+    </div>
+    <div class="sec-title">图标密度（DPI）与解码</div>
+    <div class="row">
+      <button class="btn sm dpi-opt" data-mm="175" onclick="pickDpi(175)">4×3 大图标 (175mm)</button>
+      <button class="btn sm dpi-opt" data-mm="240" onclick="pickDpi(240)">5×4 标准 (240mm)</button>
+      <button class="btn sm dpi-opt" data-mm="320" onclick="pickDpi(320)">6×4 细腻大屏 (320mm)</button>
+    </div>
+    <div class="row">
+      <button class="btn sm fps-opt" data-fps="30" onclick="pickFps(30)">30 FPS</button>
+      <button class="btn sm fps-opt" data-fps="60" onclick="pickFps(60)">60 FPS 丝滑</button>
+      <button class="btn sm" id="btn-hevc" onclick="toggleHevc()">HEVC/H.265: 关</button>
+      <button class="btn sm" id="btn-dec-mode" onclick="cycleDecodePref()">解码: 自动防D挡卡顿</button>
+    </div>
+
+    <div class="sec-title">大灯日夜联动 & 音频通道</div>
+    <div class="row">
+      <button class="btn sm" id="btn-night-mode" onclick="cycleNightPref()">日夜: 跟随原车大灯</button>
+      <button class="btn sm" id="btn-bt-bypass" onclick="toggleBtBypass()">音频: 车机原生直出 (左滚轮调音量)</button>
+      <button class="btn sm" id="btn-sb-vis" onclick="toggleStatusbar()">顶栏状态胶囊: 开</button>
+    </div>
+
+    <div class="sec-title">第二步：无线 CarPlay（车机自建 5GHz 热点 + 原车蓝牙零外设）</div>
+    <div class="hint" id="drawer-bt-summary">正在探测车机蓝牙与 Wi-Fi 拓扑...</div>
+    <div class="row">
+      <button class="btn sm primary" id="btn-car-ap-drawer" onclick="toggleCarSoftAp()">开启车机 5GHz 专属热点</button>
+      <span class="badge" id="drawer-car-ap-badge">检测中</span>
+    </div>
+    <div class="hint" style="font-size:12px">说明：车机在 <code>ve-cp0</code> 独立广播 5GHz CarPlay 热点并内置无网关 DHCP（<code>192.168.49.1/24</code>），iPhone 自动接入投屏的同时保持自身 5G 蜂窝流量上网，彻底解决手机开个人热点自连冲突，且不干扰原车 Wi-Fi 与 4G LTE。</div>
+    <div class="field-row">
+      <label>车机专属热点名称 (Car SoftAP SSID)</label>
+      <input class="input" id="in-ap-ssid" placeholder="默认自动生成 Tesla-CarPlay-XXXX">
+    </div>
+    <div class="field-row">
+      <label>车机专属热点密码 (WPA2，至少 8 位，蓝牙自动下发免手输)</label>
+      <input class="input" id="in-ap-pass" type="password" placeholder="自动生成 10 位随机 WPA2 密码">
+    </div>
+    <div class="row">
+      <button class="btn sm blue" id="btn-native-bt-drawer" onclick="toggleNativeBluez()">开启原车蓝牙零外设无线</button>
+      <span class="badge" id="drawer-native-bt-badge">原厂栈</span>
+    </div>
+    <div class="hint" style="font-size:12px">说明：开启原车蓝牙零外设模式仅做内存无损挂载，不改动系统分区；切换后需在特斯拉原厂蓝牙界面重新配对一次 iPhone，随时可点此一键恢复原厂蓝牙。</div>
+    <div class="field-row">
+      <label>备用：外部路由器 / 第三方热点名称 (仅关闭车机热点时生效)</label>
+      <input class="input" id="in-ssid" placeholder="关闭车机自建热点后回退使用的 Wi-Fi SSID">
+    </div>
+    <div class="field-row">
+      <label>备用：外部热点密码 (WPA2 Passphrase)</label>
+      <input class="input" id="in-pass" type="password" placeholder="热点密码（同网直连可留空）">
+    </div>
+    <div class="row">
+      <button class="btn sm" onclick="enableIsolatedBt()">启动隔离蓝牙引导 (USB 蓝牙棒)</button>
+      <button class="btn sm" onclick="scanBtDevices()">刷新 / 扫描蓝牙设备</button>
+    </div>
+    <div id="bt-dev-list" style="display:flex;flex-direction:column;gap:8px"></div>
+
+    <div class="sec-title">局域网桥接模式（TesAir / AutoPlay / DashPlay）</div>
+    <div class="field-row">
+      <label>上游 WebSocket 地址（绕过车机私网限制与 HTTPS 警告）</label>
+      <input class="input" id="in-upstream" placeholder="ws://100.96.0.1:18080/ws 或 ws://192.168.43.1:8080/ws">
+    </div>
+
+    <div class="sec-title">快捷操控 & 诊断</div>
+    <div class="row">
+      <button class="btn sm" onclick="sendWsKey('home')">CarPlay 主页</button>
+      <button class="btn sm" onclick="sendWsKey('siri')">唤醒 Siri</button>
+      <button class="btn sm" onclick="sendAction('keyframe')">刷新关键帧</button>
+      <button class="btn sm blue" onclick="startSelfTest();closeDrawer()">启动加密自检</button>
+      <button class="btn sm danger" onclick="stopSelfTest()">停止自检</button>
+    </div>
+
+    <div class="row" style="margin-top:8px;padding-top:12px;border-top:1px solid var(--border)">
+      <button class="btn primary" style="flex:1" onclick="saveAllPrefs()">保存并热重启引擎</button>
+      <button class="btn danger" onclick="try{window.close();}catch(_){}">退出返回车机</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const API = 'http://127.0.0.1:49530';
+  const WS_URL = 'ws://127.0.0.1:49530/ws';
+
+  const canvas = document.getElementById('cp-canvas');
+  const ctx = canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d');
+  const idleScreen = document.getElementById('idle-screen');
+  const fabGear = document.getElementById('fab-gear');
+  const streamPill = document.getElementById('stream-pill');
+  const pillDot = document.getElementById('pill-dot');
+  const pillText = document.getElementById('pill-text');
+  const selftestBanner = document.getElementById('selftest-banner');
+
+  const audioUnlockPill = document.getElementById('audio-unlock-pill');
+
+  let ws = null;
+  let decoder = null;
+  let currentCodecStr = 'avc1.64002a';
+  let awaitingKeyFrame = true;
+  let decodePref = localStorage.getItem('pb_cp_decode') || 'auto'; // auto | hardware | software
+  let nightPref = localStorage.getItem('pb_cp_night') || 'auto';   // auto | dark | light
+  let runtimeForceSoftware = false;
+  let framesFedSinceOut = 0;
+  let firstFedNoOutMs = 0;
+  let pendingFrame = null;
+  let rafScheduled = false;
+  let hasLiveVideo = false;
+  let decodedFrames = 0;
+  let fpsCount = 0;
+  let fpsWinStart = performance.now();
+  let measuredFps = 0;
+  let dimTimer = null;
+  let lastStatus = null;
+  let prefsDraft = null;
+  let lastNightSent = null;
+
+  // ---- CarPlay Native Car-Speaker WebAudio + <audio> MediaSession Bridge (WS tag 0x03) ----
+  const audioEl = document.getElementById('cp-audio-el');
+  let audioCtx = null;
+  let mediaStreamDest = null;
+  let keepaliveSource = null;
+  let btBypassActive = false;
+  let mediaSessionBound = false;
+  let virtualMediaPlaying = true;
+  let lastMediaKeyAction = '';
+  let lastMediaKeyAt = 0;
+  let audioPacketsRx = 0;
+  let audioNextTime = [0, 0]; // [0]=media, [1]=voice/alert
+  const audioDecoders = new Map(); // streamKind -> { key, dec, tsUs }
+  const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+
+  function sendMediaKey(action) {
+    const now = performance.now();
+    const isPlayToggle = (a) => a === 'play' || a === 'pause' || a === 'play_pause';
+    const sameGroup = (action === lastMediaKeyAction) || (isPlayToggle(action) && isPlayToggle(lastMediaKeyAction));
+    const windowMs = isPlayToggle(action) ? 160 : 120;
+    if (sameGroup && (now - lastMediaKeyAt) < windowMs) return;
+    lastMediaKeyAction = action;
+    lastMediaKeyAt = now;
+    sendWsJson({ type: 'key', action });
+  }
+
+  function updateAudioUnlockPill() {
+    if (!audioUnlockPill) return;
+    const needTap = !btBypassActive && audioPacketsRx > 0 && (!audioCtx || audioCtx.state !== 'running');
+    audioUnlockPill.classList.toggle('show', needTap);
+  }
+
+  function resumeAudioBridge() {
+    if (btBypassActive || !audioEl || !mediaStreamDest) return;
+    try {
+      if (audioEl.srcObject !== mediaStreamDest.stream) {
+        audioEl.srcObject = mediaStreamDest.stream;
+      }
+      audioEl.muted = false;
+      audioEl.volume = 1.0;
+      if (audioEl.paused) {
+        const p = audioEl.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => updateAudioUnlockPill()).catch(() => updateAudioUnlockPill());
+        }
+      }
+    } catch (_) {}
+  }
+
+  function setupMediaSession() {
+    if (btBypassActive || !('mediaSession' in navigator)) return;
+    try {
+      if (!mediaSessionBound) {
+        mediaSessionBound = true;
+        if (typeof MediaMetadata !== 'undefined') {
+          try {
+            navigator.mediaSession.metadata = new MediaMetadata({
+              title: 'Apple CarPlay',
+              artist: 'PlaidBox 车载互联',
+              album: 'CarPlay',
+            });
+          } catch (_) {}
+        }
+        const bind = (act, fn) => {
+          try { navigator.mediaSession.setActionHandler(act, fn); } catch (_) {}
+        };
+        bind('play', () => {
+          virtualMediaPlaying = true;
+          try { navigator.mediaSession.playbackState = 'playing'; } catch (_) {}
+          resumeAudioBridge();
+          sendMediaKey('play');
+        });
+        bind('pause', () => {
+          virtualMediaPlaying = false;
+          try { navigator.mediaSession.playbackState = 'paused'; } catch (_) {}
+          setTimeout(resumeAudioBridge, 20);
+          sendMediaKey('pause');
+        });
+        bind('previoustrack', () => sendMediaKey('prev'));
+        bind('nexttrack', () => sendMediaKey('next'));
+        bind('seekbackward', () => sendMediaKey('prev'));
+        bind('seekforward', () => sendMediaKey('next'));
+      }
+      navigator.mediaSession.playbackState = virtualMediaPlaying ? 'playing' : 'paused';
+    } catch (_) {}
+  }
+
+  function syncBtBypassMediaState(bypass) {
+    const next = !!bypass;
+    if (next === btBypassActive) return;
+    btBypassActive = next;
+    if (btBypassActive) {
+      try { if (audioEl && !audioEl.paused) audioEl.pause(); } catch (_) {}
+      if ('mediaSession' in navigator) {
+        try { navigator.mediaSession.playbackState = 'none'; } catch (_) {}
+      }
+    } else if (audioCtx && audioCtx.state === 'running') {
+      resumeAudioBridge();
+      setupMediaSession();
+    }
+    updateAudioUnlockPill();
+  }
+
+  if (audioEl) {
+    audioEl.addEventListener('pause', () => {
+      if (!btBypassActive && audioCtx && audioCtx.state === 'running') {
+        setTimeout(resumeAudioBridge, 25);
+      }
+    });
+  }
+
+  window.ensureAudioReady = (fromGesture) => {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!audioCtx) {
+        audioCtx = new AC({ latencyHint: 'interactive' });
+        audioCtx.onstatechange = () => {
+          if (audioCtx && audioCtx.state === 'running' && !btBypassActive) {
+            resumeAudioBridge();
+            setupMediaSession();
+          }
+          updateAudioUnlockPill();
+        };
+      }
+      if (!mediaStreamDest && typeof audioCtx.createMediaStreamDestination === 'function') {
+        mediaStreamDest = audioCtx.createMediaStreamDestination();
+        const kaBuf = audioCtx.createBuffer(1, audioCtx.sampleRate || 48000, audioCtx.sampleRate || 48000);
+        const kaCh = kaBuf.getChannelData(0);
+        for (let i = 0; i < kaCh.length; i++) kaCh[i] = 0.00002;
+        keepaliveSource = audioCtx.createBufferSource();
+        keepaliveSource.buffer = kaBuf;
+        keepaliveSource.loop = true;
+        keepaliveSource.connect(mediaStreamDest);
+        keepaliveSource.start();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().then(() => {
+          if (!btBypassActive) {
+            resumeAudioBridge();
+            setupMediaSession();
+          }
+          updateAudioUnlockPill();
+        }).catch(() => updateAudioUnlockPill());
+      } else if (audioCtx.state === 'running' && !btBypassActive) {
+        resumeAudioBridge();
+        setupMediaSession();
+      }
+      if (fromGesture && audioCtx.state === 'running') {
+        updateAudioUnlockPill();
+      }
+    } catch (_) {}
+    return audioCtx;
+  };
+
+  ['pointerdown', 'touchstart', 'click'].forEach((evName) => {
+    window.addEventListener(evName, () => window.ensureAudioReady(true), { passive: true, capture: true });
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (btBypassActive) return;
+    const k = e.key || '';
+    if (k === 'MediaPlayPause') {
+      e.preventDefault();
+      sendMediaKey('play_pause');
+    } else if (k === 'MediaPlay') {
+      e.preventDefault();
+      virtualMediaPlaying = true;
+      if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'playing'; } catch (_) {} }
+      sendMediaKey('play');
+    } else if (k === 'MediaPause') {
+      e.preventDefault();
+      virtualMediaPlaying = false;
+      if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'paused'; } catch (_) {} }
+      sendMediaKey('pause');
+    } else if (k === 'MediaTrackPrevious') {
+      e.preventDefault();
+      sendMediaKey('prev');
+    } else if (k === 'MediaTrackNext') {
+      e.preventDefault();
+      sendMediaKey('next');
+    }
+  });
+
+  function schedulePcmChannels(channelArrays, sampleRate, streamKind) {
+    if (btBypassActive) return;
+    const ctxAudio = window.ensureAudioReady(false);
+    if (!ctxAudio || ctxAudio.state !== 'running') {
+      updateAudioUnlockPill();
+      return;
+    }
+    const chCount = channelArrays.length;
+    const frames = chCount > 0 ? channelArrays[0].length : 0;
+    if (frames === 0) return;
+    const abuf = ctxAudio.createBuffer(chCount, frames, sampleRate);
+    for (let c = 0; c < chCount; c++) {
+      abuf.copyToChannel(channelArrays[c], c);
+    }
+    const src = ctxAudio.createBufferSource();
+    src.buffer = abuf;
+    const useMediaBridge = !!(mediaStreamDest && audioEl && !audioEl.paused && !audioEl.muted);
+    if (useMediaBridge) {
+      src.connect(mediaStreamDest);
+    } else {
+      src.connect(ctxAudio.destination);
+      resumeAudioBridge();
+    }
+    if (streamKind === 0 && !virtualMediaPlaying) {
+      const ch0 = channelArrays[0];
+      let audible = false;
+      for (let i = 0; i < frames; i += 32) {
+        if (Math.abs(ch0[i]) > 0.001) { audible = true; break; }
+      }
+      if (audible) {
+        virtualMediaPlaying = true;
+        if ('mediaSession' in navigator) {
+          try { navigator.mediaSession.playbackState = 'playing'; } catch (_) {}
+        }
+      }
+    }
+    const k = streamKind === 1 ? 1 : 0;
+    const now = ctxAudio.currentTime;
+    let startAt = audioNextTime[k];
+    if (startAt < now + 0.004 || startAt > now + 0.45) {
+      startAt = now + 0.035;
+    }
+    src.start(startAt);
+    audioNextTime[k] = startAt + abuf.duration;
+  }
+
+  function outputDecodedAudioData(audioData, streamKind) {
+    try {
+      const frames = audioData.numberOfFrames;
+      const chCount = Math.max(1, Math.min(2, audioData.numberOfChannels || 2));
+      const sr = audioData.sampleRate || 48000;
+      if (frames <= 0) return;
+      const chs = [];
+      let copied = false;
+      try {
+        for (let c = 0; c < chCount; c++) {
+          const out = new Float32Array(frames);
+          audioData.copyTo(out, { planeIndex: c, format: 'f32-planar' });
+          chs.push(out);
+        }
+        copied = true;
+      } catch (_) {
+        chs.length = 0;
+      }
+      if (!copied) {
+        const fmt = audioData.format || 'f32';
+        if (fmt === 'f32-planar') {
+          for (let c = 0; c < chCount; c++) {
+            const out = new Float32Array(frames);
+            audioData.copyTo(out, { planeIndex: c });
+            chs.push(out);
+          }
+        } else if (fmt === 's16-planar') {
+          for (let c = 0; c < chCount; c++) {
+            const tmp = new Int16Array(frames);
+            audioData.copyTo(tmp, { planeIndex: c });
+            const out = new Float32Array(frames);
+            for (let i = 0; i < frames; i++) out[i] = tmp[i] / 32768;
+            chs.push(out);
+          }
+        } else if (fmt === 's16') {
+          const tmp = new Int16Array(frames * chCount);
+          audioData.copyTo(tmp, { planeIndex: 0 });
+          for (let c = 0; c < chCount; c++) {
+            const out = new Float32Array(frames);
+            for (let i = 0; i < frames; i++) out[i] = tmp[i * chCount + c] / 32768;
+            chs.push(out);
+          }
+        } else {
+          const tmp = new Float32Array(frames * chCount);
+          audioData.copyTo(tmp, { planeIndex: 0 });
+          for (let c = 0; c < chCount; c++) {
+            const out = new Float32Array(frames);
+            for (let i = 0; i < frames; i++) out[i] = tmp[i * chCount + c];
+            chs.push(out);
+          }
+        }
+      }
+      schedulePcmChannels(chs, sr, streamKind);
+    } catch (e) {
+      console.warn('[carplay] AudioData schedule error:', e);
+    } finally {
+      try { audioData.close(); } catch (_) {}
+    }
+  }
+
+  function makeAacAsc(sampleRate, channels) {
+    let idx = AAC_RATES.indexOf(sampleRate);
+    if (idx < 0) idx = 3; // 48000Hz default
+    const ch = Math.max(1, Math.min(7, channels));
+    const val = ((2 << 11) | (idx << 7) | (ch << 3)) & 0xffff;
+    return new Uint8Array([(val >> 8) & 0xff, val & 0xff]);
+  }
+
+  function makeOpusHead(sampleRate, channels) {
+    const buf = new ArrayBuffer(19);
+    const bytes = new Uint8Array(buf);
+    const view = new DataView(buf);
+    // "OpusHead" RFC 7845 identification header
+    bytes.set([0x4f, 0x70, 0x75, 0x73, 0x48, 0x65, 0x61, 0x64], 0);
+    bytes[8] = 1; // version
+    bytes[9] = Math.max(1, Math.min(2, channels || 1));
+    view.setUint16(10, 0, true); // pre-skip
+    view.setUint32(12, sampleRate || 48000, true);
+    view.setInt16(16, 0, true); // output gain
+    bytes[18] = 0; // mapping family
+    return bytes;
+  }
+
+  function getOrCreateAudioDecoder(streamKind, codecId, sampleRate, channels) {
+    if (typeof AudioDecoder === 'undefined') return null;
+    const key = codecId + ':' + sampleRate + ':' + channels;
+    let slot = audioDecoders.get(streamKind);
+    if (slot && slot.key === key && slot.dec && slot.dec.state === 'configured') {
+      return slot;
+    }
+    if (slot && slot.dec) {
+      try { if (slot.dec.state !== 'closed') slot.dec.close(); } catch (_) {}
+    }
+    const dec = new AudioDecoder({
+      output(audioData) { outputDecodedAudioData(audioData, streamKind); },
+      error(err) {
+        console.warn('[carplay] AudioDecoder error:', err);
+        audioDecoders.delete(streamKind);
+      }
+    });
+    const cfg = codecId === 1
+      ? { codec: 'mp4a.40.2', sampleRate, numberOfChannels: channels, description: makeAacAsc(sampleRate, channels) }
+      : { codec: 'opus', sampleRate, numberOfChannels: channels };
+    try {
+      dec.configure(cfg);
+    } catch (e) {
+      if (codecId === 2) {
+        dec.configure(Object.assign({}, cfg, { description: makeOpusHead(sampleRate, channels) }));
+      } else {
+        throw e;
+      }
+    }
+    slot = { key, dec, tsUs: 0 };
+    audioDecoders.set(streamKind, slot);
+    return slot;
+  }
+
+  function feedAudioPacket(buf) {
+    if (buf.byteLength <= 8) return;
+    audioPacketsRx++;
+    const view = new DataView(buf);
+    const codecId = view.getUint8(1); // 0=Lpcm, 1=AacLc, 2=Opus
+    const channels = Math.max(1, Math.min(2, view.getUint8(2) || 2));
+    const streamKind = view.getUint8(3) === 1 ? 1 : 0;
+    const sampleRate = view.getUint32(4, false) || 48000;
+    const payload = new Uint8Array(buf, 8);
+    if (payload.byteLength === 0) return;
+
+    const ctxAudio = window.ensureAudioReady(false);
+    if (!ctxAudio || ctxAudio.state !== 'running') {
+      updateAudioUnlockPill();
+      return;
+    }
+
+    if (codecId === 0) {
+      // Big-endian signed 16-bit interleaved LPCM (CarPlay AirPlay RTP L16)
+      const frameBytes = channels * 2;
+      const frames = Math.floor(payload.byteLength / frameBytes);
+      if (frames <= 0) return;
+      const chs = [];
+      for (let c = 0; c < channels; c++) chs.push(new Float32Array(frames));
+      const pView = new DataView(buf, 8, frames * frameBytes);
+      for (let i = 0; i < frames; i++) {
+        for (let c = 0; c < channels; c++) {
+          chs[c][i] = pView.getInt16((i * channels + c) * 2, false) / 32768;
+        }
+      }
+      schedulePcmChannels(chs, sampleRate, streamKind);
+      return;
+    }
+
+    if (codecId === 2 && payload.byteLength < 4) {
+      // Skip Opus DTX filler packets
+      return;
+    }
+
+    try {
+      const slot = getOrCreateAudioDecoder(streamKind, codecId, sampleRate, channels);
+      if (!slot) return;
+      const chunkTs = slot.tsUs;
+      slot.tsUs += codecId === 1 ? Math.round((1024 * 1e6) / sampleRate) : 20000;
+      slot.dec.decode(new EncodedAudioChunk({
+        type: 'key',
+        timestamp: chunkTs,
+        data: payload,
+      }));
+    } catch (e) {
+      console.warn('[carplay] feedAudioPacket error:', e);
+      audioDecoders.delete(streamKind);
+    }
+  }
+
+  // Expose diagnostic telemetry for automated QEMU verification
+  window.__PLAIDBOX_CARPLAY_DEBUG__ = () => ({
+    wsOpen: !!(ws && ws.readyState === 1),
+    codec: currentCodecStr,
+    decodedFrames,
+    measuredFps,
+    canvasWidth: canvas.width,
+    canvasHeight: canvas.height,
+    hasLiveVideo,
+    runtimeForceSoftware,
+    audioPacketsRx,
+    audioCtxState: audioCtx ? audioCtx.state : 'uninitialized',
+    mediaBridgeActive: !!(audioEl && !audioEl.paused),
+    mediaPlaybackState: ('mediaSession' in navigator && navigator.mediaSession.playbackState) || 'none',
+    phase: lastStatus ? lastStatus.phase : 'INIT',
+  });
+
+  function updatePill(text, cls) {
+    pillText.textContent = text;
+    pillDot.className = 'dot' + (cls ? ' ' + cls : '');
+  }
+
+  function scheduleDimUi() {
+    clearTimeout(dimTimer);
+    fabGear.classList.remove('dimmed');
+    streamPill.classList.remove('hidden-fade');
+    if (hasLiveVideo) {
+      dimTimer = setTimeout(() => {
+        fabGear.classList.add('dimmed');
+        streamPill.classList.add('hidden-fade');
+      }, 3000);
+    }
+  }
+
+  function renderPending() {
+    rafScheduled = false;
+    const f = pendingFrame;
+    pendingFrame = null;
+    if (!f) return;
+    try {
+      const vw = f.displayWidth || f.codedWidth;
+      const vh = f.displayHeight || f.codedHeight;
+      if (vw > 0 && vh > 0 && (canvas.width !== vw || canvas.height !== vh)) {
+        canvas.width = vw;
+        canvas.height = vh;
+      }
+      ctx.drawImage(f, 0, 0, canvas.width, canvas.height);
+      decodedFrames++;
+      fpsCount++;
+      framesFedSinceOut = 0;
+      firstFedNoOutMs = 0;
+      if (!hasLiveVideo) {
+        hasLiveVideo = true;
+        idleScreen.classList.add('hidden');
+        scheduleDimUi();
+      }
+      const now = performance.now();
+      if (now - fpsWinStart >= 1000) {
+        measuredFps = Math.round((fpsCount * 1000) / (now - fpsWinStart));
+        fpsCount = 0;
+        fpsWinStart = now;
+        document.getElementById('stat-fps').textContent = 'FPS: ' + measuredFps;
+        updatePill('CarPlay · ' + measuredFps + 'fps (' + (runtimeForceSoftware ? '软解' : '硬解') + ')', 'ok');
+      }
+    } finally {
+      f.close();
+    }
+  }
+
+  function configureDecoder(codecStr) {
+    currentCodecStr = codecStr || 'avc1.64002a';
+    document.getElementById('stat-codec').textContent = 'Codec: ' + currentCodecStr;
+    if (typeof VideoDecoder === 'undefined') {
+      updatePill('浏览器不支持 WebCodecs', '');
+      return;
+    }
+    try { if (decoder && decoder.state !== 'closed') decoder.close(); } catch (_) {}
+    awaitingKeyFrame = true;
+    framesFedSinceOut = 0;
+    firstFedNoOutMs = 0;
+    const hwMode = (decodePref === 'software' || runtimeForceSoftware)
+      ? 'prefer-software'
+      : (decodePref === 'hardware' ? 'prefer-hardware' : 'prefer-hardware');
+
+    decoder = new VideoDecoder({
+      output(frame) {
+        if (pendingFrame) { try { pendingFrame.close(); } catch (_) {} }
+        pendingFrame = frame;
+        if (!rafScheduled) {
+          rafScheduled = true;
+          requestAnimationFrame(renderPending);
+        }
+      },
+      error(err) {
+        console.warn('[carplay] VideoDecoder error:', err);
+        if (decodePref === 'auto' && !runtimeForceSoftware) {
+          runtimeForceSoftware = true;
+        }
+        awaitingKeyFrame = true;
+        configureDecoder(currentCodecStr);
+        sendWsJson({ type: 'request_keyframe' });
+      }
+    });
+    // Annex-B mode (omit `description`): carplay-d prepends Annex-B SPS/PPS to every IDR keyframe!
+    decoder.configure({
+      codec: currentCodecStr,
+      optimizeForLatency: true,
+      hardwareAcceleration: hwMode,
+    });
+  }
+
+  function feedVideoFrame(buf) {
+    if (buf.byteLength < 11) return;
+    const view = new DataView(buf);
+    const flags = view.getUint8(1);
+    const isIdr = (flags & 0x01) !== 0;
+    const ptsUs = Number(view.getBigUint64(2, false));
+    const payload = new Uint8Array(buf, 10);
+
+    if (!decoder || decoder.state !== 'configured') {
+      configureDecoder(currentCodecStr);
+    }
+    if (awaitingKeyFrame && !isIdr) {
+      return;
+    }
+    if (isIdr) {
+      awaitingKeyFrame = false;
+    }
+    // Tesla D-gear hardware decoder stall watchdog -> auto switch to software WebCodecs
+    if (decodePref === 'auto' && !runtimeForceSoftware) {
+      if (framesFedSinceOut === 0) firstFedNoOutMs = performance.now();
+      framesFedSinceOut++;
+      if (framesFedSinceOut > 12 && (performance.now() - firstFedNoOutMs) > 650) {
+        console.warn('[carplay] HW VideoDecoder stalled in Drive; switching to prefer-software');
+        runtimeForceSoftware = true;
+        configureDecoder(currentCodecStr);
+        sendWsJson({ type: 'request_keyframe' });
+        return;
+      }
+    }
+    try {
+      decoder.decode(new EncodedVideoChunk({
+        type: isIdr ? 'key' : 'delta',
+        timestamp: ptsUs,
+        data: payload,
+      }));
+    } catch (e) {
+      awaitingKeyFrame = true;
+      sendWsJson({ type: 'request_keyframe' });
+    }
+  }
+
+  function sendWsJson(obj) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(obj));
+    }
+  }
+
+  function connectWs() {
+    try { if (ws) ws.close(); } catch (_) {}
+    ws = new WebSocket(WS_URL);
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => {
+      updatePill('引擎已连接 (:49530)', 'blue');
+      syncNightMode();
+      window.ensureAudioReady(false);
+    };
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === 'string') return;
+      const arr = new Uint8Array(ev.data);
+      if (arr.length < 3) return;
+      if (arr[0] === 0x01) {
+        const slen = arr[2];
+        const codecStr = new TextDecoder().decode(arr.slice(3, 3 + slen));
+        if (codecStr && codecStr !== currentCodecStr) {
+          configureDecoder(codecStr);
+        } else if (!decoder || decoder.state !== 'configured') {
+          configureDecoder(codecStr || 'avc1.64002a');
+        }
+      } else if (arr[0] === 0x02) {
+        feedVideoFrame(ev.data);
+      } else if (arr[0] === 0x03) {
+        feedAudioPacket(ev.data);
+      }
+    };
+    ws.onclose = () => {
+      updatePill('正在重连 carplay-d...', '');
+      setTimeout(connectWs, 1500);
+    };
+    ws.onerror = () => { try { ws.close(); } catch (_) {} };
+  }
+
+  // ---- Aspect-Ratio Accurate 2-Finger Multi-Touch HID Mapping ----
+  const activePointers = new Map(); // pointerId -> {slot, x, y}
+  function allocSlot() {
+    const used = new Set(Array.from(activePointers.values()).map(v => v.slot));
+    for (let s = 0; s < 2; s++) {
+      if (!used.has(s)) return s;
+    }
+    return -1;
+  }
+
+  let canvasFitMode = 'contain'; // 'contain' | 'fill'
+
+  function applyCanvasFit(mode) {
+    canvasFitMode = mode === 'fill' ? 'fill' : 'contain';
+    canvas.style.objectFit = canvasFitMode;
+  }
+
+  function mapClientToNorm(clientX, clientY) {
+    const r = canvas.getBoundingClientRect();
+    if (canvasFitMode === 'fill') {
+      const x = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
+      const y = Math.max(0, Math.min(1, (clientY - r.top) / Math.max(1, r.height)));
+      return { x, y };
+    }
+    const cw = canvas.width || r.width || 1920;
+    const ch = canvas.height || r.height || 1200;
+    const scale = Math.min(r.width / cw, r.height / ch);
+    const drawW = cw * scale;
+    const drawH = ch * scale;
+    const ox = r.left + (r.width - drawW) * 0.5;
+    const oy = r.top + (r.height - drawH) * 0.5;
+    const x = Math.max(0, Math.min(1, (clientX - ox) / drawW));
+    const y = Math.max(0, Math.min(1, (clientY - oy) / drawH));
+    return { x, y };
+  }
+
+  function emitTouch(stateOverrideId, stateOverride) {
+    const contacts = [];
+    for (const [pid, p] of activePointers.entries()) {
+      contacts.push({
+        slot: p.slot,
+        state: pid === stateOverrideId ? stateOverride : 'move',
+        x: p.x,
+        y: p.y,
+      });
+    }
+    if (contacts.length > 0) {
+      sendWsJson({ type: 'touch', contacts });
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!hasLiveVideo) return;
+    e.preventDefault();
+    const slot = allocSlot();
+    if (slot < 0) return;
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    const pos = mapClientToNorm(e.clientX, e.clientY);
+    activePointers.set(e.pointerId, { slot, x: pos.x, y: pos.y });
+    emitTouch(e.pointerId, 'down');
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const p = activePointers.get(e.pointerId);
+    if (!p) return;
+    e.preventDefault();
+    const pos = mapClientToNorm(e.clientX, e.clientY);
+    p.x = pos.x; p.y = pos.y;
+    emitTouch(e.pointerId, 'move');
+  });
+
+  function endPointer(e) {
+    const p = activePointers.get(e.pointerId);
+    if (!p) return;
+    e.preventDefault();
+    const pos = mapClientToNorm(e.clientX, e.clientY);
+    p.x = pos.x; p.y = pos.y;
+    emitTouch(e.pointerId, 'up');
+    activePointers.delete(e.pointerId);
+  }
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+
+  // ---- Tesla Native :9010 Bridge (DayModeChanged & Steering Wheel Scroll) ----
+  let teslaDarkMode = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)').matches : true;
+  function syncNightMode() {
+    const dark = nightPref === 'dark' ? true : (nightPref === 'light' ? false : teslaDarkMode);
+    if (dark !== lastNightSent) {
+      lastNightSent = dark;
+      sendWsJson({ type: 'night_mode', dark });
+    }
+  }
+  function connectTesla9010() {
+    try {
+      const t = new WebSocket('ws://localhost:9010');
+      t.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          const nm = msg.method || msg.msg_type || msg.type || '';
+          if (nm === 'DayModeChanged') {
+            const p = msg.params || msg;
+            const isDay = p.mode === 'day' || p.value === true || p.dayMode === true || p.isDay === true;
+            teslaDarkMode = !isDay;
+            syncNightMode();
+          }
+        } catch (_) {}
+      };
+      t.onclose = () => setTimeout(connectTesla9010, 5000);
+    } catch (_) {}
+  }
+
+  // ---- Toast Feedback & Status Polling & UI Binding ----
+  let toastTimer = null;
+  function showToast(msg, kind) {
+    const bar = document.getElementById('toast-bar');
+    if (!bar) return;
+    bar.textContent = String(msg || '');
+    bar.className = 'show' + (kind ? (' ' + kind) : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { bar.classList.remove('show'); }, 3600);
+  }
+
+  async function apiFetch(path, opts) {
+    const timeoutMs = (opts && opts.timeoutMs) ? opts.timeoutMs : 12000;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const fetchOpts = Object.assign({}, opts || {}, { signal: ctrl.signal });
+      delete fetchOpts.timeoutMs;
+      const r = await fetch(API + path, fetchOpts);
+      const text = await r.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : {}; } catch (_) { data = { ok: false, error: text || ('HTTP ' + r.status) }; }
+      if (!r.ok && data && typeof data === 'object' && data.ok === undefined) {
+        data.ok = false;
+        if (!data.error) data.error = 'HTTP ' + r.status;
+      }
+      return data;
+    } catch (e) {
+      if (e && e.name === 'AbortError') {
+        throw new Error('请求本地引擎超时 (:49530)');
+      }
+      const msg = e && e.message ? String(e.message) : String(e);
+      if (msg.indexOf(':49530') >= 0) throw new Error(msg);
+      throw new Error('无法连接本地引擎 (:49530)：' + msg);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function renderQr(url) {
+    const box = document.getElementById('qr-canvas-box');
+    box.innerHTML = '';
+    if (typeof window.qrcode === 'function') {
+      try {
+        const qr = window.qrcode(0, 'M');
+        qr.addData(url);
+        qr.make();
+        box.innerHTML = qr.createSvgTag(4, 2);
+        return;
+      } catch (_) {}
+    }
+    if (typeof window.QRCode === 'function') {
+      try {
+        new window.QRCode(box, { text: url, width: 148, height: 148, correctLevel: 1 });
+        return;
+      } catch (_) {}
+    }
+    box.style.color = '#0f172a';
+    box.style.fontSize = '12px';
+    box.style.maxWidth = '156px';
+    box.style.wordBreak = 'break-all';
+    box.textContent = url;
+  }
+
+  let lastQrUrl = '';
+  let lastQrUrlsKey = '';
+  let selectedQrIndex = 0;
+  let currentQrUrls = [];
+
+  function selectQrUrl(idx) {
+    if (!currentQrUrls.length) return;
+    selectedQrIndex = Math.max(0, Math.min(idx, currentQrUrls.length - 1));
+    const chosen = currentQrUrls[selectedQrIndex];
+    document.getElementById('qr-url-text').textContent = chosen;
+    if (chosen !== lastQrUrl) {
+      lastQrUrl = chosen;
+      renderQr(chosen);
+    }
+    document.querySelectorAll('#qr-url-chips button').forEach((btn, i) => {
+      btn.classList.toggle('active', i === selectedQrIndex);
+    });
+  }
+
+  function renderQrChips(urls) {
+    const chips = document.getElementById('qr-url-chips');
+    chips.innerHTML = '';
+    if (urls.length <= 1) return;
+    urls.forEach((u, idx) => {
+      const m = u.match(/^http:\/\/([^:/]+)/);
+      const ip = m ? m[1] : ('地址 ' + (idx + 1));
+      const b = document.createElement('button');
+      b.className = 'btn sm' + (idx === selectedQrIndex ? ' active' : '');
+      b.textContent = (idx === 0 ? '推荐: ' : '切换: ') + ip;
+      b.onclick = () => selectQrUrl(idx);
+      chips.appendChild(b);
+    });
+  }
+
+  const UI_VERSION = '1.0.13';
+  let nativeBtBusy = false;
+  let carApBusy = false;
+
+  async function pollStatus() {
+    try {
+      const st = await apiFetch('/api/status');
+      lastStatus = st;
+      syncBtBypassMediaState(!!(st.prefs && st.prefs.tesla_bt_audio_bypass));
+      if (!prefsDraft) prefsDraft = Object.assign({}, st.prefs);
+
+      if (st.version && st.version !== UI_VERSION && sessionStorage.getItem('pb_cp_reloaded') !== st.version) {
+        sessionStorage.setItem('pb_cp_reloaded', st.version);
+        window.location.replace(window.location.pathname + '?v=' + encodeURIComponent(st.version) + '&_t=' + Date.now());
+        return;
+      }
+
+      document.getElementById('hdr-ver').textContent = 'UI v' + UI_VERSION + ' · carplay-d v' + st.version + ' · netns=' + (st.netns.attached_netns.length + 1);
+      document.getElementById('idle-phase-text').textContent = st.phase_zh;
+      document.getElementById('idle-dot').className = 'dot ' + (st.video.stream_active ? 'ok' : (st.mfi.ready ? 'blue' : ''));
+
+      const audioBadge = document.getElementById('stat-audio');
+      if (audioBadge) {
+        if (st.prefs && st.prefs.tesla_bt_audio_bypass) {
+          audioBadge.textContent = '音频: 原车蓝牙直通';
+          audioBadge.className = 'badge blue';
+        } else if (st.video && (st.video.audio_packets_total > 0 || audioPacketsRx > 0)) {
+          const desc = st.video.audio_desc || ('已收 ' + Math.max(st.video.audio_packets_total || 0, audioPacketsRx) + ' 包');
+          audioBadge.textContent = '音频: 车机音响直出 · ' + desc;
+          audioBadge.className = 'badge ok';
+        } else {
+          audioBadge.textContent = '音频: 原车音响就绪';
+          audioBadge.className = 'badge';
+        }
+      }
+
+      const wp = st.wireless_probe || {};
+      const ap = st.car_ap || {};
+      const btSwitching = nativeBtBusy || !!wp.switching;
+      const nativeActive = !!(wp.native_bluez_active && wp.bluez_dbus_ready);
+      const nativeSupported = !!wp.native_bluez_supported;
+      const apActive = !!ap.active;
+      const apSupported = !!ap.supported;
+
+      const pairBadge = document.getElementById('airplay-pair-badge');
+      if (pairBadge) {
+        const hasBt = !!(wp.bluez_dbus_ready || (wp.usb_bt_dongles && wp.usb_bt_dongles.length > 0));
+        if (btSwitching) {
+          pairBadge.textContent = '正在切换原车蓝牙栈...';
+          pairBadge.className = 'badge blue';
+        } else if (nativeActive && apActive) {
+          pairBadge.textContent = '车机 ' + (ap.band || '5 GHz') + ' 热点 + 原车蓝牙全自动就绪';
+          pairBadge.className = 'badge ok';
+        } else if (nativeActive) {
+          pairBadge.textContent = '原车蓝牙零外设无线已就绪 (' + (wp.tesla_bt_type || 'bluez') + ')';
+          pairBadge.className = 'badge ok';
+        } else if (hasBt) {
+          pairBadge.textContent = wp.bluez_dbus_ready ? '无线蓝牙引导已就绪 (/dev/vhci)' : '检测到外接 USB 蓝牙棒';
+          pairBadge.className = 'badge ok';
+        } else if (st.usb_iphones && st.usb_iphones.length > 0) {
+          pairBadge.textContent = '有线 CarPlay 已连接';
+          pairBadge.className = 'badge ok';
+        } else if (apActive) {
+          pairBadge.textContent = '车机 ' + (ap.band || '5 GHz') + ' 热点在线 · 待开启蓝牙引导';
+          pairBadge.className = 'badge blue';
+        } else if (nativeSupported) {
+          pairBadge.textContent = '支持车机自建热点 + 原车蓝牙无线';
+          pairBadge.className = 'badge blue';
+        } else if (st.prefs && st.prefs.mode === 'wireless') {
+          pairBadge.textContent = '缺少 USB 蓝牙棒 · 纯热点无法唤醒 iOS';
+          pairBadge.className = 'badge warn';
+        } else {
+          pairBadge.textContent = '有线即插即用 · 无线支持蓝牙引导';
+          pairBadge.className = 'badge blue';
+        }
+      }
+
+      const updateCarApBtn = (btnId, badgeId) => {
+        const btn = document.getElementById(btnId);
+        const badge = document.getElementById(badgeId);
+        if (btn) {
+          btn.disabled = carApBusy || (!apSupported && !apActive);
+          if (carApBusy) {
+            btn.textContent = '正在配置车机 5GHz 热点...';
+            btn.className = 'btn sm';
+          } else if (apActive) {
+            btn.textContent = '关闭车机 5GHz 专属热点';
+            btn.className = 'btn sm active';
+          } else {
+            btn.textContent = '一键开启车机 5GHz 专属热点';
+            btn.className = 'btn sm primary';
+          }
+        }
+        if (badge) {
+          if (carApBusy) {
+            badge.textContent = '正在创建 ve-cp0 与无网关 DHCP...';
+            badge.className = 'badge blue';
+          } else if (apActive) {
+            const clientNote = ap.last_client_ip ? (' · 手机 ' + ap.last_client_ip) : ' · 手机免开热点/保 5G';
+            badge.textContent = '已广播 · ' + (ap.ssid || 'Tesla-CarPlay') + ' (' + (ap.band || '5 GHz') + ' Ch' + (ap.channel || 149) + ' · ' + (ap.ipv4 || '192.168.49.1') + clientNote + ')';
+            badge.className = 'badge ok';
+          } else if (ap.error) {
+            badge.textContent = '未开启 · ' + ap.error;
+            badge.className = 'badge warn';
+          } else if (apSupported) {
+            badge.textContent = '车机 QCA 双频并发就绪 · 点击即可开启';
+            badge.className = 'badge blue';
+          } else {
+            badge.textContent = '当前环境不支持车机自建热点（使用车机 Wi-Fi）';
+            badge.className = 'badge';
+          }
+        }
+      };
+      updateCarApBtn('btn-car-ap-idle', 'car-ap-badge');
+      updateCarApBtn('btn-car-ap-drawer', 'drawer-car-ap-badge');
+
+      const updateNativeBtBtn = (btnId, badgeId) => {
+        const btn = document.getElementById(btnId);
+        const badge = document.getElementById(badgeId);
+        if (btn) {
+          btn.disabled = btSwitching || (!nativeSupported && !nativeActive);
+          if (btSwitching) {
+            btn.textContent = '正在切换蓝牙栈（约 8 秒）...';
+            btn.className = 'btn sm';
+          } else if (nativeActive) {
+            btn.textContent = '一键恢复特斯拉原厂蓝牙栈';
+            btn.className = 'btn sm danger';
+          } else {
+            btn.textContent = '一键开启原车蓝牙零外设无线模式';
+            btn.className = 'btn sm blue';
+          }
+        }
+        if (badge) {
+          if (btSwitching) {
+            badge.textContent = '正在切换原车蓝牙栈，请勿重复点击...';
+            badge.className = 'badge blue';
+          } else if (nativeActive) {
+            badge.textContent = '已开启 · ' + (wp.tesla_bt_type || 'bluez') + (wp.adapter_alias ? (' · ' + wp.adapter_alias) : '');
+            badge.className = 'badge ok';
+          } else if (nativeSupported) {
+            badge.textContent = '当前原厂栈 (' + (wp.tesla_bt_type || 'qca') + ') · 可一键零外设切换';
+            badge.className = 'badge blue';
+          } else {
+            badge.textContent = '当前栈 (' + (wp.tesla_bt_type || 'unknown') + ') · 需 USB 蓝牙棒';
+            badge.className = 'badge warn';
+          }
+        }
+      };
+      updateNativeBtBtn('btn-native-bt-idle', 'native-bt-badge');
+      updateNativeBtBtn('btn-native-bt-drawer', 'drawer-native-bt-badge');
+
+      const mfiBadge = document.getElementById('mfi-badge');
+      if (st.mfi.ready) {
+        mfiBadge.textContent = '已就绪 · ' + st.mfi.key_type;
+        mfiBadge.className = 'badge ok';
+        document.getElementById('mfi-detail').textContent =
+          '证书指纹 ' + st.mfi.cert_sha256 + ' (' + st.mfi.cert_bytes + ' B) · 已完成离线签名 ' + st.mfi.signatures_issued + ' 次';
+      } else {
+        mfiBadge.textContent = '待导入证书';
+        mfiBadge.className = 'badge warn';
+        document.getElementById('mfi-detail').textContent = st.mfi.error || '请导入 identity.pk8 与 certificate.p7b';
+      }
+
+      const qrWrap = document.getElementById('qr-wrap');
+      const qrBtn = document.getElementById('btn-qr-portal');
+      if (st.qr_portal && st.qr_portal.active && st.qr_portal.urls.length > 0) {
+        qrWrap.classList.add('show');
+        if (qrBtn) qrBtn.textContent = '关闭扫码上传';
+        document.getElementById('qr-remain').textContent = String(st.qr_portal.remaining_secs || 0);
+        currentQrUrls = st.qr_portal.urls.slice();
+        const key = currentQrUrls.join('|');
+        if (key !== lastQrUrlsKey) {
+          lastQrUrlsKey = key;
+          if (selectedQrIndex >= currentQrUrls.length) selectedQrIndex = 0;
+          renderQrChips(currentQrUrls);
+        }
+        selectQrUrl(selectedQrIndex);
+      } else {
+        qrWrap.classList.remove('show');
+        if (qrBtn) qrBtn.textContent = '手机扫码上传证书';
+        lastQrUrl = '';
+        lastQrUrlsKey = '';
+        currentQrUrls = [];
+        selectedQrIndex = 0;
+      }
+
+      const usbBadge = document.getElementById('usb-badge');
+      usbBadge.textContent = st.usb_iphones.length > 0 ? ('USB: ' + st.usb_iphones[0]) : 'USB: 未检测到 iPhone';
+      usbBadge.className = 'badge' + (st.usb_iphones.length > 0 ? ' ok' : ' warn');
+
+      const trustBadge = document.getElementById('trust-badge');
+      if (trustBadge) {
+        if (st.lockdown_paired) {
+          trustBadge.style.display = 'inline-flex';
+          trustBadge.className = 'badge ok';
+          trustBadge.textContent = '信任已配对 (' + (st.lockdown_records || 1) + ')';
+        } else if (st.usb_iphones.length > 0) {
+          trustBadge.style.display = 'inline-flex';
+          trustBadge.className = 'badge warn';
+          trustBadge.textContent = '待手机点信任';
+        } else {
+          trustBadge.style.display = 'none';
+        }
+      }
+
+      const diagBox = document.getElementById('usb-diag-box');
+      const diagTxt = document.getElementById('usb-diag-text');
+      const devTags = document.getElementById('usb-dev-tags');
+      if (diagBox && diagTxt && devTags) {
+        diagBox.classList.toggle('ok', st.usb_iphones.length > 0);
+        diagTxt.textContent = st.usb_diagnosis_zh || '等待 USB 总线状态...';
+        devTags.innerHTML = '';
+        (st.usb_bus_devices || []).forEach((d) => {
+          const sp = document.createElement('span');
+          sp.className = 'badge' + (d.is_apple ? ' ok' : (d.is_internal ? '' : ' blue'));
+          sp.textContent = (d.is_apple ? '📱 ' : (d.is_internal ? '🔧内置 ' : (d.is_hub ? '🔀集线器 ' : (d.is_storage ? '💾U盘 ' : '🔌外设 ')))) +
+            d.vid_pid + ' ' + d.product + ' (' + d.speed + ')';
+          devTags.appendChild(sp);
+        });
+      }
+
+      const apSummary = apActive
+        ? (' · 车机自建热点 ' + ap.ssid + ' (' + (ap.band || '5 GHz') + ' Ch' + (ap.channel || 149) + ' · ' + ap.ipv4 + ')')
+        : '';
+      document.getElementById('hw-probe-line').textContent =
+        '车机硬件探测：' + st.wireless_probe.summary_zh + apSummary +
+        (st.wireless_probe.wlan_ip ? (' · wlan IP ' + st.wireless_probe.wlan_ip) : '');
+      document.getElementById('drawer-bt-summary').textContent = st.wireless_probe.summary_zh + apSummary;
+      const inPassPoll = document.getElementById('in-pass');
+      if (inPassPoll && st.wireless_probe) {
+        inPassPoll.placeholder = st.wireless_probe.wlan_has_saved_passphrase
+          ? '已从车机 Wi-Fi 自动读取当前热点密码（可留空免填）'
+          : '热点密码（同网直连可留空）';
+      }
+
+      const logBox = document.getElementById('log-box');
+      logBox.textContent = (st.logs || []).slice(-35).join('\n') || '暂无日志';
+      logBox.scrollTop = logBox.scrollHeight;
+
+      selftestBanner.classList.toggle('show', !!st.selftest_running);
+
+      if (!st.video.stream_active && !st.selftest_running && hasLiveVideo) {
+        hasLiveVideo = false;
+        measuredFps = 0;
+        document.getElementById('stat-fps').textContent = 'FPS: 0';
+        idleScreen.classList.remove('hidden');
+        fabGear.classList.remove('dimmed');
+      }
+      applyCanvasFit(st.prefs.canvas_fit || 'contain');
+
+      document.querySelectorAll('#mode-btns button').forEach((b) => {
+        b.classList.toggle('active', b.dataset.mode === st.prefs.mode);
+      });
+      refreshDrawerButtons();
+    } catch (_) {
+      document.getElementById('idle-phase-text').textContent = '无法连接本地引擎 127.0.0.1:49530，请确认在 PlaidBox 开关台已开启 CarPlay 服务';
+    }
+  }
+
+  function refreshDrawerButtons() {
+    if (!prefsDraft) return;
+    document.querySelectorAll('.res-opt').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.w) === Number(prefsDraft.width) && Number(b.dataset.h) === Number(prefsDraft.height));
+    });
+    const fitBtn = document.getElementById('btn-canvas-fit');
+    if (fitBtn) {
+      const isFill = prefsDraft.canvas_fit === 'fill';
+      fitBtn.textContent = isFill ? '画面填充: 强制铺满全屏' : '画面填充: 原比例满屏';
+      fitBtn.classList.toggle('active', isFill);
+    }
+    document.querySelectorAll('.dpi-opt').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.mm) === Number(prefsDraft.width_mm));
+    });
+    document.querySelectorAll('.fps-opt').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.fps) === Number(prefsDraft.fps));
+    });
+    document.getElementById('btn-hevc').textContent = 'HEVC/H.265: ' + (prefsDraft.hevc ? '开' : '关');
+    document.getElementById('btn-hevc').classList.toggle('active', !!prefsDraft.hevc);
+    document.getElementById('btn-bt-bypass').textContent = prefsDraft.tesla_bt_audio_bypass
+      ? '音频: 原车蓝牙直通 (需手动连原车蓝牙)'
+      : '音频: 车机原生直出 (左滚轮调音量)';
+    document.getElementById('btn-bt-bypass').classList.toggle('active', !prefsDraft.tesla_bt_audio_bypass);
+    document.getElementById('btn-sb-vis').textContent = '顶栏状态胶囊: ' + (prefsDraft.statusbar_visible ? '开' : '关');
+    document.getElementById('btn-sb-vis').classList.toggle('active', !!prefsDraft.statusbar_visible);
+
+    const decLabel = decodePref === 'software' ? '强制软解' : (decodePref === 'hardware' ? '强制硬解' : '自动防D挡卡顿');
+    document.getElementById('btn-dec-mode').textContent = '解码: ' + decLabel;
+    document.getElementById('stat-decode').textContent = '解码: ' + (runtimeForceSoftware ? '软解(D挡保护)' : decLabel);
+
+    const nLabel = nightPref === 'dark' ? '强制深色' : (nightPref === 'light' ? '强制浅色' : '跟随原车大灯');
+    document.getElementById('btn-night-mode').textContent = '日夜: ' + nLabel;
+  }
+
+  window.openDrawer = () => {
+    if (lastStatus) {
+      prefsDraft = Object.assign({}, lastStatus.prefs);
+      document.getElementById('in-ap-ssid').value = prefsDraft.car_softap_ssid || '';
+      document.getElementById('in-ap-pass').value = prefsDraft.car_softap_passphrase || '';
+      document.getElementById('in-ssid').value = prefsDraft.wifi_ssid || (lastStatus.wireless_probe.wlan_ssid || '');
+      document.getElementById('in-pass').value = prefsDraft.wifi_passphrase || '';
+      document.getElementById('in-pass').placeholder = lastStatus.wireless_probe.wlan_has_saved_passphrase
+        ? '已从车机 Wi-Fi 自动读取当前热点密码（可留空免填）'
+        : '热点密码（同网直连可留空）';
+      document.getElementById('in-upstream').value = prefsDraft.upstream_ws_url || '';
+      refreshDrawerButtons();
+      refreshBtList();
+    }
+    document.getElementById('drawer-mask').classList.add('open');
+  };
+  window.closeDrawer = () => {
+    document.getElementById('drawer-mask').classList.remove('open');
+    scheduleDimUi();
+  };
+  window.pickRes = (w, h) => { if (prefsDraft) { prefsDraft.width = w; prefsDraft.height = h; refreshDrawerButtons(); } };
+  window.toggleCanvasFit = () => {
+    if (prefsDraft) {
+      prefsDraft.canvas_fit = prefsDraft.canvas_fit === 'fill' ? 'contain' : 'fill';
+      applyCanvasFit(prefsDraft.canvas_fit);
+      refreshDrawerButtons();
+    }
+  };
+  window.pickDpi = (mm) => { if (prefsDraft) { prefsDraft.width_mm = mm; refreshDrawerButtons(); } };
+  window.pickFps = (f) => { if (prefsDraft) { prefsDraft.fps = f; refreshDrawerButtons(); } };
+  window.toggleHevc = () => { if (prefsDraft) { prefsDraft.hevc = !prefsDraft.hevc; refreshDrawerButtons(); } };
+  window.toggleBtBypass = () => { if (prefsDraft) { prefsDraft.tesla_bt_audio_bypass = !prefsDraft.tesla_bt_audio_bypass; refreshDrawerButtons(); } };
+  window.toggleStatusbar = () => { if (prefsDraft) { prefsDraft.statusbar_visible = !prefsDraft.statusbar_visible; refreshDrawerButtons(); } };
+  window.cycleDecodePref = () => {
+    decodePref = decodePref === 'auto' ? 'software' : (decodePref === 'software' ? 'hardware' : 'auto');
+    runtimeForceSoftware = decodePref === 'software';
+    localStorage.setItem('pb_cp_decode', decodePref);
+    configureDecoder(currentCodecStr);
+    sendWsJson({ type: 'request_keyframe' });
+    refreshDrawerButtons();
+  };
+  window.cycleNightPref = () => {
+    nightPref = nightPref === 'auto' ? 'dark' : (nightPref === 'dark' ? 'light' : 'auto');
+    localStorage.setItem('pb_cp_night', nightPref);
+    syncNightMode();
+    refreshDrawerButtons();
+  };
+
+  const DEFAULT_PREFS = {
+    mode: 'auto',
+    width: 1920,
+    height: 1200,
+    width_mm: 240,
+    fps: 60,
+    hevc: false,
+    tesla_bt_audio_bypass: false,
+    audio_migrated_v104: true,
+    res_migrated_v106: true,
+    canvas_fit: 'contain',
+    statusbar_visible: true,
+    wifi_ssid: '',
+    wifi_passphrase: '',
+    upstream_ws_url: '',
+    native_bluez_mode: false,
+    car_softap_enabled: true,
+    car_softap_ssid: '',
+    car_softap_passphrase: '',
+  };
+  const MODE_LABELS = {
+    auto: '自动（有线 + 无线）',
+    wired: '仅 USB 有线直连',
+    wireless: '无线 CarPlay',
+    lan_relay: '局域网桥接',
+  };
+
+  window.setMode = async (mode) => {
+    document.querySelectorAll('#mode-btns button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mode === mode);
+    });
+    const base = (lastStatus && lastStatus.prefs) ? lastStatus.prefs : (prefsDraft || DEFAULT_PREFS);
+    const p = Object.assign({}, DEFAULT_PREFS, base, { mode });
+    try {
+      const r = await apiFetch('/api/prefs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p),
+      });
+      if (r && r.ok) {
+        prefsDraft = Object.assign({}, p);
+        showToast('已切换连接方式：' + (MODE_LABELS[mode] || mode), 'ok');
+      } else {
+        showToast('切换失败：' + ((r && r.error) || '引擎未接受配置'), 'err');
+      }
+      pollStatus();
+    } catch (e) {
+      showToast(e.message || '切换连接方式失败', 'err');
+    }
+  };
+
+  window.saveAllPrefs = async () => {
+    const draft = Object.assign({}, DEFAULT_PREFS, prefsDraft || (lastStatus && lastStatus.prefs) || {});
+    draft.car_softap_ssid = document.getElementById('in-ap-ssid').value.trim();
+    draft.car_softap_passphrase = document.getElementById('in-ap-pass').value;
+    draft.wifi_ssid = document.getElementById('in-ssid').value.trim();
+    draft.wifi_passphrase = document.getElementById('in-pass').value;
+    draft.upstream_ws_url = document.getElementById('in-upstream').value.trim();
+    try {
+      const r = await apiFetch('/api/prefs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(draft),
+      });
+      if (r && r.ok) {
+        prefsDraft = draft;
+        showToast('设置已保存并热生效', 'ok');
+        closeDrawer();
+      } else {
+        showToast('保存失败：' + ((r && r.error) || '未知错误'), 'err');
+      }
+      pollStatus();
+    } catch (e) {
+      showToast(e.message || '保存设置失败', 'err');
+    }
+  };
+
+  window.scanUsbMfi = async () => {
+    showToast('正在扫描车机 U 盘与持久化目录...', '');
+    try {
+      const r = await apiFetch('/api/mfi/scan-usb', { method: 'POST' });
+      if (r && r.ok) {
+        showToast('导入成功！来源：' + r.source + ' (' + r.mfi.key_type + ')', 'ok');
+      } else {
+        showToast('扫描结果：' + ((r && r.error) || '未找到 identity.pk8 与 certificate.p7b'), 'warn');
+      }
+      pollStatus();
+    } catch (e) {
+      showToast(e.message || 'U 盘扫描失败', 'err');
+    }
+  };
+
+  window.toggleQrPortal = async (force) => {
+    const enable = typeof force === 'boolean' ? force : !(lastStatus && lastStatus.qr_portal && lastStatus.qr_portal.active);
+    try {
+      const r = await apiFetch('/api/mfi/qr-portal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enable }),
+      });
+      if (!r || !r.ok) {
+        showToast('扫码服务操作失败：' + ((r && r.error) || '未知错误'), 'err');
+      } else if (enable) {
+        showToast('已开启手机扫码上传（临时端口 :49531 已自动放行 5 分钟）', 'ok');
+      } else {
+        showToast('已关闭扫码上传临时端口', '');
+      }
+      pollStatus();
+    } catch (e) {
+      showToast(e.message || '扫码服务请求失败', 'err');
+    }
+  };
+
+  // ---- In-App Touch Local File Browser (no <input type="file">) ----
+  let fsCurrentPath = '';
+  let fsParentPath = null;
+  let fsAutoKeyPath = null;
+  let fsAutoCertPath = null;
+  let fsSelectedKey = '';
+  let fsSelectedCert = '';
+
+  function updateFsSelectionView() {
+    document.getElementById('fs-sel-key').textContent = fsSelectedKey || '未选择';
+    document.getElementById('fs-sel-cert').textContent = fsSelectedCert || '未选择';
+  }
+
+  window.clearLocalSelection = () => {
+    fsSelectedKey = '';
+    fsSelectedCert = '';
+    updateFsSelectionView();
+  };
+
+  window.toggleLocalBrowser = (force) => {
+    const box = document.getElementById('local-mfi-box');
+    const open = typeof force === 'boolean' ? force : !box.classList.contains('open');
+    box.classList.toggle('open', open);
+    if (open) {
+      browseLocalFs(fsCurrentPath || '');
+    }
+  };
+
+  window.browseLocalParent = () => {
+    if (fsParentPath) browseLocalFs(fsParentPath);
+  };
+
+  window.browseLocalFs = async (dirPath) => {
+    const listEl = document.getElementById('fs-list');
+    listEl.innerHTML = '<div class="hint" style="padding:8px">正在读取目录...</div>';
+    try {
+      const q = dirPath ? ('?path=' + encodeURIComponent(dirPath)) : '';
+      const r = await apiFetch('/api/mfi/fs-list' + q);
+      if (!r || !r.ok) {
+        listEl.innerHTML = '<div class="hint" style="color:#fca5a5;padding:8px">' + ((r && r.error) || '无法读取目录') + '</div>';
+        showToast((r && r.error) || '无法读取目录', 'err');
+        return;
+      }
+      fsCurrentPath = r.current_path || '';
+      fsParentPath = r.parent_path || null;
+      fsAutoKeyPath = r.auto_key_path || null;
+      fsAutoCertPath = r.auto_cert_path || null;
+
+      document.getElementById('fs-cur-path').textContent = fsCurrentPath;
+      document.getElementById('btn-fs-up').disabled = !fsParentPath;
+      document.getElementById('btn-fs-up').style.opacity = fsParentPath ? '1' : '0.4';
+
+      const rootsBox = document.getElementById('fs-quick-roots');
+      rootsBox.innerHTML = '';
+      (r.quick_roots || []).forEach((rt) => {
+        const b = document.createElement('button');
+        b.className = 'btn sm' + (fsCurrentPath === rt.path ? ' active' : '');
+        b.textContent = rt.label;
+        b.onclick = () => browseLocalFs(rt.path);
+        rootsBox.appendChild(b);
+      });
+
+      const autoBanner = document.getElementById('fs-auto-banner');
+      autoBanner.classList.toggle('show', !!(r.auto_pair && fsAutoKeyPath && fsAutoCertPath));
+
+      listEl.innerHTML = '';
+      const entries = r.entries || [];
+      if (entries.length === 0) {
+        listEl.innerHTML = '<div class="hint" style="padding:8px">当前目录为空（或仅含大文件；证书文件通常 &lt; 64KB）。</div>';
+        return;
+      }
+      entries.forEach((ent) => {
+        const row = document.createElement('div');
+        row.className = 'fs-item' + (ent.is_dir ? ' dir' : (ent.is_cert_hint ? ' cert-hint' : ''));
+        const nameEl = document.createElement('div');
+        nameEl.className = 'fs-name';
+        nameEl.textContent = (ent.is_dir ? '📁 ' : '📄 ') + ent.name + (ent.is_dir ? '' : (' (' + ent.size + ' B)'));
+        row.appendChild(nameEl);
+
+        if (ent.is_dir) {
+          row.onclick = () => browseLocalFs(ent.path);
+        } else {
+          const btns = document.createElement('div');
+          btns.className = 'row';
+          btns.style.gap = '6px';
+          btns.style.flexShrink = '0';
+
+          const lower = String(ent.name || '').toLowerCase();
+          const bKey = document.createElement('button');
+          bKey.className = 'btn sm' + (fsSelectedKey === ent.path ? ' active' : '');
+          bKey.textContent = '设为私钥';
+          bKey.onclick = () => {
+            fsSelectedKey = ent.path;
+            updateFsSelectionView();
+            showToast('已选私钥：' + ent.name, '');
+          };
+
+          const bCert = document.createElement('button');
+          bCert.className = 'btn sm' + (fsSelectedCert === ent.path ? ' active' : '');
+          bCert.textContent = '设为证书';
+          bCert.onclick = () => {
+            fsSelectedCert = ent.path;
+            updateFsSelectionView();
+            showToast('已选证书：' + ent.name, '');
+          };
+
+          if (lower.endsWith('.pk8') || lower.endsWith('.key')) {
+            bKey.classList.add('primary');
+          } else if (lower.endsWith('.p7b') || lower.endsWith('.p7c') || lower.endsWith('.cer') || lower.endsWith('.crt')) {
+            bCert.classList.add('blue');
+          }
+
+          btns.appendChild(bKey);
+          btns.appendChild(bCert);
+          row.appendChild(btns);
+        }
+        listEl.appendChild(row);
+      });
+    } catch (e) {
+      listEl.innerHTML = '<div class="hint" style="color:#fca5a5;padding:8px">' + (e.message || '读取失败') + '</div>';
+      showToast(e.message || '读取目录失败', 'err');
+    }
+  };
+
+  async function importFromLocalPaths(keyPath, certPath) {
+    try {
+      const r = await apiFetch('/api/mfi/import-paths', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key_path: keyPath, cert_path: certPath }),
+      });
+      if (r && r.ok) {
+        showToast('证书导入并验签成功：' + r.mfi.key_type, 'ok');
+        toggleLocalBrowser(false);
+        pollStatus();
+      } else {
+        showToast('证书校验失败：' + ((r && r.error) || '请确认私钥与证书匹配'), 'err');
+      }
+    } catch (e) {
+      showToast(e.message || '导入证书失败', 'err');
+    }
+  }
+
+  window.importAutoPair = () => {
+    if (!fsAutoKeyPath || !fsAutoCertPath) return;
+    importFromLocalPaths(fsAutoKeyPath, fsAutoCertPath);
+  };
+
+  window.importSelectedLocalMfi = () => {
+    if (!fsSelectedKey || !fsSelectedCert) {
+      showToast('请先在列表中分别点选私钥 (identity.pk8) 与证书 (certificate.p7b)', 'warn');
+      return;
+    }
+    importFromLocalPaths(fsSelectedKey, fsSelectedCert);
+  };
+
+  window.uploadB64Mfi = async () => {
+    const k = (document.getElementById('b64-pk8').value || '').replace(/\s+/g, '');
+    const c = (document.getElementById('b64-p7b').value || '').replace(/\s+/g, '');
+    if (!k || !c) {
+      showToast('请同时填入 identity.pk8 与 certificate.p7b 的 Base64 内容', 'warn');
+      return;
+    }
+    try {
+      const r = await apiFetch('/api/mfi/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identity_b64: k, certificate_b64: c }),
+      });
+      if (r && r.ok) {
+        showToast('Base64 导入并验签成功：' + r.mfi.key_type, 'ok');
+        toggleLocalBrowser(false);
+        pollStatus();
+      } else {
+        showToast('校验失败：' + ((r && r.error) || '格式无效'), 'err');
+      }
+    } catch (e) {
+      showToast(e.message || 'Base64 导入失败', 'err');
+    }
+  };
+
+  window.recoverUsbPower = async () => {
+    showToast('正在重置手套箱 USB 供电并重枚举总线...', '');
+    try {
+      const r = await apiFetch('/api/usb/recover', { method: 'POST', timeoutMs: 25000 });
+      if (r && r.ok) {
+        showToast(r.message || '手套箱 USB 供电已重置并重启监听', 'ok');
+      } else {
+        showToast('USB 恢复失败：' + ((r && r.error) || '未知错误'), 'err');
+      }
+      pollStatus();
+    } catch (e) {
+      showToast(e.message || 'USB 恢复请求失败', 'err');
+    }
+  };
+
+  window.resetUsbTrust = async () => {
+    showToast('正在重置车机 Lockdown 信任证书与 HostID...', '');
+    try {
+      const r = await apiFetch('/api/control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reset_trust' }),
+      });
+      if (r && r.ok) {
+        showToast('已重置手机信任记录，请解锁 iPhone 重新点「信任」并输入手机密码', 'ok');
+      } else {
+        showToast('重置失败：' + ((r && r.error) || ''), 'err');
+      }
+      pollStatus();
+    } catch (e) {
+      showToast(e.message || '重置手机信任请求失败', 'err');
+    }
+  };
+
+  window.sendAction = async (action) => {
+    try {
+      const r = await apiFetch('/api/control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      if (r && r.ok) {
+        showToast(action === 'restart' ? '已请求重启 CarPlay 会话' : '已发送控制指令：' + action, 'ok');
+      } else {
+        showToast('指令执行失败：' + ((r && r.error) || ''), 'err');
+      }
+      pollStatus();
+    } catch (e) {
+      showToast(e.message || '发送控制指令失败', 'err');
+    }
+  };
+  window.sendWsKey = (action) => sendWsJson({ type: 'key', action });
+
+  window.startSelfTest = async () => {
+    try {
+      const r = await apiFetch('/api/selftest/start', { method: 'POST' });
+      if (r && r.ok) showToast('已启动本地加密回路自检', 'ok');
+      else showToast('自检启动失败：' + ((r && r.error) || ''), 'err');
+      pollStatus();
+    } catch (e) {
+      showToast(e.message || '启动自检失败', 'err');
+    }
+  };
+  window.stopSelfTest = async () => {
+    try {
+      await apiFetch('/api/selftest/stop', { method: 'POST' });
+      hasLiveVideo = false;
+      idleScreen.classList.remove('hidden');
+      showToast('已停止协议回路自检', '');
+      pollStatus();
+    } catch (e) {
+      showToast(e.message || '停止自检失败', 'err');
+    }
+  };
+
+  async function refreshBtList() {
+    try {
+      const r = await apiFetch('/api/bt/status');
+      const box = document.getElementById('bt-dev-list');
+      box.innerHTML = '';
+      (r.devices || []).forEach((d) => {
+        const div = document.createElement('div');
+        div.className = 'bt-item';
+        const tags = [];
+        if (d.connected) tags.push('已连接');
+        else if (d.paired) tags.push('已配对');
+        if (d.iap2) tags.push('iAP2 无线就绪');
+        div.innerHTML = '<div><b>' + d.name.replace(/</g, '&lt;') + '</b><div class="hint">' + d.address + (tags.length ? (' · ' + tags.join(' · ')) : '') + '</div></div>';
+        const b = document.createElement('button');
+        b.className = 'btn sm ' + (d.paired ? 'primary' : 'blue');
+        b.textContent = d.connected ? '立即唤醒无线' : (d.paired ? '连接并绑定' : '配对');
+        b.onclick = async () => {
+          try {
+            const pr = await apiFetch('/api/bt/pair', {
+              method: 'POST', timeoutMs: 25000, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address: d.address })
+            });
+            showToast(pr && pr.ok ? ('已绑定并触发无线握手：' + d.address) : ('配对失败: ' + ((pr && pr.error) || '')), pr && pr.ok ? 'ok' : 'err');
+            refreshBtList();
+          } catch (e) {
+            showToast(e.message || '蓝牙配对失败', 'err');
+          }
+        };
+        div.appendChild(b);
+        box.appendChild(div);
+      });
+    } catch (_) {}
+  }
+
+  window.toggleCarSoftAp = async () => {
+    if (carApBusy) return;
+    const ap = (lastStatus && lastStatus.car_ap) || {};
+    const enable = !ap.active;
+    carApBusy = true;
+    showToast(enable
+      ? '正在创建车机 5GHz 专属热点 (ve-cp0 + 无网关 DHCP)...'
+      : '正在关闭车机自建虚拟热点...', '');
+    try {
+      const r = await apiFetch('/api/wifi/softap', {
+        method: 'POST',
+        timeoutMs: 25000,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enable }),
+      });
+      if (r && r.ok) {
+        if (prefsDraft) prefsDraft.car_softap_enabled = enable;
+        showToast(r.message || (enable ? '车机 5GHz 专属热点已开启' : '车机自建热点已关闭'), 'ok');
+      } else {
+        showToast('车机热点操作失败：' + ((r && r.error) || '未知错误'), 'err');
+      }
+    } catch (e) {
+      showToast(e.message || '车机热点请求失败', 'err');
+    } finally {
+      carApBusy = false;
+      await pollStatus();
+    }
+  };
+
+  window.toggleNativeBluez = async () => {
+    if (nativeBtBusy) return;
+    const wp = (lastStatus && lastStatus.wireless_probe) || {};
+    const enable = !(wp.native_bluez_active && wp.bluez_dbus_ready);
+    nativeBtBusy = true;
+    showToast(enable
+      ? '正在切换至原车蓝牙零外设模式（内存无损挂载，约 8 秒）...'
+      : '正在恢复特斯拉原厂蓝牙栈（约 6 秒）...', '');
+    try {
+      const r = await apiFetch('/api/bt/native-mode', {
+        method: 'POST',
+        timeoutMs: 40000,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enable }),
+      });
+      if (r && r.ok) {
+        if (prefsDraft) prefsDraft.native_bluez_mode = enable;
+        showToast(r.message || (enable ? '已开启原车蓝牙零外设无线模式' : '已恢复特斯拉原厂蓝牙栈'), 'ok');
+      } else {
+        showToast('切换失败：' + ((r && r.error) || '未知错误'), 'err');
+      }
+    } catch (e) {
+      showToast(e.message || '切换原车蓝牙模式失败', 'err');
+    } finally {
+      nativeBtBusy = false;
+      await pollStatus();
+      refreshBtList();
+    }
+  };
+
+  window.enableIsolatedBt = async () => {
+    try {
+      const r = await apiFetch('/api/bt/enable', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      showToast(r && r.ok ? (r.message || '隔离蓝牙引导已启动') : ('提示：' + ((r && r.error) || '')), r && r.ok ? 'ok' : 'warn');
+      refreshBtList();
+      pollStatus();
+    } catch (e) {
+      showToast(e.message || '启动隔离蓝牙失败', 'err');
+    }
+  };
+
+  window.scanBtDevices = async () => {
+    try {
+      const r = await apiFetch('/api/bt/scan', { method: 'POST' });
+      if (!r || !r.ok) { showToast('扫描失败：' + ((r && r.error) || '请先启用隔离蓝牙'), 'warn'); return; }
+      showToast('正在扫描附近 iPhone（约 6 秒）...', '');
+      setTimeout(refreshBtList, 2500);
+      setTimeout(refreshBtList, 6000);
+    } catch (e) {
+      showToast(e.message || '扫描蓝牙设备失败', 'err');
+    }
+  };
+
+  connectWs();
+  connectTesla9010();
+  window.ensureAudioReady(false);
+  pollStatus();
+  setInterval(pollStatus, 2000);
+})();
+</script>
+</body>
+</html>

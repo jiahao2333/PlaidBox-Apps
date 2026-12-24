@@ -1,0 +1,65 @@
+#!/bin/bash
+# ZeroTier L4 Companion Service v2.1.2
+# Lightweight native zerotier-one supervisor with S3 wake & route-roaming recovery (ZERO cloud relay).
+set -uo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+
+SVC_DIR="/run/appstore/services/zerotier.one"
+HELPER="/opt/games/usr/appstore/webapps/zerotier.one/backend/helper.sh"
+ZT_STATE="/opt/games/var/WebApp.zerotier.one/zt-state"
+CMD_FILE="/run/appstore/statusbar/zerotier.one.cmd"
+SB_FILE="/run/appstore/statusbar/zerotier.one.json"
+WAKE_FILE="$SVC_DIR/wake"
+S3_FILE="$SVC_DIR/s3_resume"
+
+mkdir -p "$SVC_DIR" /run/appstore/statusbar
+
+cleanup() {
+    set +e
+    pkill -f "zerotier-one.*$ZT_STATE" 2>/dev/null || true
+    rm -f "$WAKE_FILE" "$S3_FILE" "$CMD_FILE" "$SB_FILE"
+    exit 0
+}
+trap cleanup TERM INT EXIT
+
+echo "[zerotier.one] native L4 companion service v2.1.2 started (pid=$$ ppid=$PPID uid=$(id -u))"
+LAST_TS="$(date +%s)"
+while true; do
+    NOW_TS="$(date +%s)"
+    DT=$((NOW_TS - LAST_TS))
+
+    if [ -f "$S3_FILE" ] || [ "$DT" -ge 18 ]; then
+        S3_REASON="$(cat "$S3_FILE" 2>/dev/null || echo "clock_jump:${DT}s")"
+        rm -f "$S3_FILE"
+        echo "[zerotier.one] S3/network wake detected (${S3_REASON}); refreshing native UDP 9993 socket & firewall"
+        if [ -f "$HELPER" ]; then
+            /bin/bash "$HELPER" s3-wake >/dev/null 2>&1 || true
+        fi
+    fi
+
+    if [ -f "$CMD_FILE" ]; then
+        act="$(cat "$CMD_FILE" 2>/dev/null | tr -d '\r\n' || true)"
+        rm -f "$CMD_FILE"
+        if [ -n "$act" ] && [ -f "$HELPER" ]; then
+            /bin/bash "$HELPER" "$act" >/dev/null 2>&1 || true
+        fi
+    fi
+
+    if [ -f "$WAKE_FILE" ]; then
+        rm -f "$WAKE_FILE"
+    fi
+
+    if [ -f "$HELPER" ]; then
+        /bin/bash "$HELPER" status >/dev/null 2>&1 || true
+    fi
+
+    LAST_TS="$(date +%s)"
+    printf '{"app_id":"zerotier.one","pid":%d,"ppid":%d,"uid":%d,"ts":%d}\n' "$$" "$PPID" "$(id -u)" "$LAST_TS" > "$SVC_DIR/heartbeat.json"
+
+    for _ in 1 2 3 4 5 6; do
+        if [ -f "$CMD_FILE" ] || [ -f "$WAKE_FILE" ] || [ -f "$S3_FILE" ]; then
+            break
+        fi
+        sleep 0.5
+    done
+done

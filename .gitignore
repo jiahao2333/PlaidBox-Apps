@@ -1,0 +1,22 @@
+# Signing private keys & secrets (NEVER commit!)
+*.key
+*private*
+*.pem.priv
+.env
+.env.*
+
+# Build & release artifacts / downloaded binaries
+dist/
+repos/
+apps/zerotier.one/bin/
+apps/tailscale.vpn/bin/
+apps/carplay.native/bin/
+src/carplay-d/target/
+
+# OS & Python caches
+.DS_Store
+._*
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/

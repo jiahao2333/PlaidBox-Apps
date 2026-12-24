@@ -1,0 +1,57 @@
+{
+  "schema": "tesla-tpkg/v2",
+  "app_id": "root.cockpit",
+  "name": "Root Cockpit 文件与终端工作台",
+  "launcher_title_ascii": "Root Cockpit",
+  "summary": "L4 车机触屏文件管理器 + 抽屉式持久 PTY 真终端工作台：分区只读感知、在线配置编辑、U 盘视频流预览、目录智能联动与触屏快捷命令库。",
+  "category": "tools",
+  "type": "webapp",
+  "surfaces": [
+    "dock",
+    "switch"
+  ],
+  "switch_meta": {
+    "title": "Root Cockpit 文件与终端服务",
+    "subtitle_on": "L4 持久 PTY 终端与文件守护运行中 (:49520)",
+    "subtitle_off": "后台 PTY 与文件服务已暂停（0 占用）",
+    "default_enabled": true
+  },
+  "version": "2.0.7",
+  "glyph": "RO",
+  "color": "linear-gradient(135deg,#dc2626,#ea580c)",
+  "permission_level": "L4",
+  "permissions": [
+    "net.internet",
+    "vehicle.bridge_9010",
+    "fs.usb_media",
+    "fs.persistent_rw",
+    "host.root_exec",
+    "host.companion_service",
+    "drive.allow_in_drive"
+  ],
+  "runtime": {
+    "allow_in_drive": true,
+    "network_mode": "internet",
+    "allowed_domains": [],
+    "cgroup_memory_mb": 512
+  },
+  "changelog": "v2.0.7 全面适配 2025/2026 固件手套箱 U 盘挂载点 /mnt/usb（兼容 /mnt/media、/mnt/lightshow 与 /media）：「U 盘与外设」书签与「导出到 U 盘」自动通过 /proc/mounts 识别真实挂载路径，L3 权限白名单与防误删保护同步覆盖 /mnt/usb，并加入升级自动清 Chromium 缓存。",
+  "compatibility": {
+    "platforms": [
+      "infoz"
+    ],
+    "fw_min": "2024.14",
+    "fw_max": "",
+    "min_chromium": 115,
+    "vehicles": [
+      "3",
+      "y",
+      "s",
+      "x",
+      "ct"
+    ],
+    "orientations": [
+      "landscape"
+    ]
+  }
+}

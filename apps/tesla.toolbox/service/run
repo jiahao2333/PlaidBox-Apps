@@ -1,0 +1,55 @@
+#!/bin/bash
+# tesla.toolbox L4 Companion Watchdog Daemon v1.1.0
+# Enforces persistent owner sshd, OTA pull blocker, keep-ice-alive lease,
+# persisted engineering/scene modes across reboots/S3/QtCar reloads, and topbar/switch state.
+set -uo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+
+SVC_DIR="/run/appstore/services/tesla.toolbox"
+HELPER="/opt/games/usr/appstore/webapps/tesla.toolbox/backend/helper.sh"
+CMD_FILE="/run/appstore/statusbar/tesla.toolbox.cmd"
+WAKE_FILE="$SVC_DIR/wake"
+S3_FILE="$SVC_DIR/s3_resume"
+
+mkdir -p "$SVC_DIR" /run/appstore/statusbar
+
+echo "[tesla.toolbox] Companion watchdog v1.1.0 started (pid=$$ ppid=$PPID)"
+
+if [ -f "$HELPER" ]; then
+    /bin/bash "$HELPER" tick >/dev/null 2>&1 || true
+fi
+
+while true; do
+    if [ -f "$S3_FILE" ]; then
+        rm -f "$S3_FILE"
+        echo "[tesla.toolbox] S3 resume detected; re-enforcing persistent switches & OTA/SSH rules"
+        if [ -f "$HELPER" ]; then
+            /bin/bash "$HELPER" tick-s3 >/dev/null 2>&1 || true
+        fi
+    fi
+
+    if [ -f "$CMD_FILE" ]; then
+        act="$(cat "$CMD_FILE" 2>/dev/null | tr -d '\r\n' || true)"
+        rm -f "$CMD_FILE"
+        if [ -n "$act" ] && [ -f "$HELPER" ]; then
+            /bin/bash "$HELPER" "$act" >/dev/null 2>&1 || true
+        fi
+    fi
+
+    if [ -f "$WAKE_FILE" ]; then
+        rm -f "$WAKE_FILE"
+    fi
+
+    if [ -f "$HELPER" ]; then
+        /bin/bash "$HELPER" tick >/dev/null 2>&1 || true
+    fi
+
+    printf '{"app_id":"tesla.toolbox","pid":%d,"ppid":%d,"uid":%d,"ts":%d}\n' "$$" "$PPID" "$(id -u)" "$(date +%s)" > "$SVC_DIR/heartbeat.json"
+
+    for _ in $(seq 1 30); do
+        if [ -f "$CMD_FILE" ] || [ -f "$WAKE_FILE" ] || [ -f "$S3_FILE" ]; then
+            break
+        fi
+        sleep 0.5
+    done
+done

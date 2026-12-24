@@ -1,0 +1,1246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>特斯拉工程工具箱 · Tesla Toolbox v1.1</title>
+<script src="./appstore-bridge.js"></script>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: #111827;
+    --panel2: #162033;
+    --border: rgba(148,163,184,0.20);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --hover: rgba(59,130,246,0.14);
+    --active: rgba(59,130,246,0.22);
+    --accent: #3b82f6;
+    --accent-t: #93c5fd;
+    --green-bg: rgba(16,185,129,0.16);
+    --green-bd: rgba(16,185,129,0.42);
+    --green-t: #6ee7b7;
+    --amber-bg: rgba(245,158,11,0.16);
+    --amber-bd: rgba(245,158,11,0.45);
+    --amber-t: #fcd34d;
+    --red-bg: rgba(239,68,68,0.16);
+    --red-bd: rgba(239,68,68,0.48);
+    --red-t: #fca5a5;
+    --code-bg: #060a14;
+  }
+  body.day-mode {
+    --bg: #edf1f6;
+    --panel: #ffffff;
+    --panel2: #f8fafc;
+    --border: rgba(15,23,42,0.12);
+    --text: #0f172a;
+    --muted: #475569;
+    --hover: rgba(37,99,235,0.08);
+    --active: rgba(37,99,235,0.14);
+    --accent: #2563eb;
+    --accent-t: #1d4ed8;
+    --green-bg: #d1fae5;
+    --green-bd: #6ee7b7;
+    --green-t: #047857;
+    --amber-bg: #fef3c7;
+    --amber-bd: #fcd34d;
+    --amber-t: #92400e;
+    --red-bg: #fee2e2;
+    --red-bd: #fca5a5;
+    --red-t: #b91c1c;
+    --code-bg: #f1f5f9;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: "Noto Sans CJK SC","PingFang SC","Microsoft YaHei",-apple-system,sans-serif;
+    overflow: hidden; user-select: none;
+  }
+  .mono { font-family: ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.32); border-radius: 99px; }
+
+  .app { display: flex; flex-direction: column; width: 100vw; height: 100vh; }
+
+  .factory-banner {
+    display: none; background: #dc2626; color: #fff; padding: 10px 16px;
+    align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; font-weight: 700; flex-shrink: 0;
+  }
+  .factory-banner.show { display: flex; }
+  .factory-exit-btn {
+    background: #fff; color: #b91c1c; border: none; border-radius: 10px;
+    padding: 7px 14px; font-size: 12px; font-weight: 800; cursor: pointer; white-space: nowrap;
+  }
+
+  /* Header */
+  .hdr {
+    min-height: 62px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0;
+  }
+  .hdr-l { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .brand-ico {
+    width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0;
+    background: linear-gradient(135deg,#e11d48 0%,#2563eb 100%);
+    display: flex; align-items: center; justify-content: center; color: #fff;
+  }
+  .hdr-title { font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .hdr-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .hdr-r { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+    font-size: 12px; font-weight: 700; border: 1px solid var(--border); background: var(--panel2); color: var(--muted);
+    white-space: nowrap;
+  }
+  .pill-blue { background: var(--active); border-color: rgba(59,130,246,0.42); color: var(--accent-t); }
+  .pill-green { background: var(--green-bg); border-color: var(--green-bd); color: var(--green-t); }
+  .pill-amber { background: var(--amber-bg); border-color: var(--amber-bd); color: var(--amber-t); }
+  .pill-red { background: var(--red-bg); border-color: var(--red-bd); color: var(--red-t); }
+
+  /* Body split */
+  .body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+  .rail {
+    width: 214px; flex-shrink: 0; background: var(--panel); border-right: 1px solid var(--border);
+    padding: 12px 10px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .nav-btn {
+    min-height: 54px; width: 100%; border-radius: 14px; padding: 8px 12px;
+    background: transparent; border: 1px solid transparent; color: var(--muted);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    text-align: left; cursor: pointer; transition: all 0.14s ease;
+  }
+  .nav-btn:hover { background: var(--hover); color: var(--text); }
+  .nav-btn.active { background: var(--active); border-color: rgba(59,130,246,0.42); color: var(--text); }
+  .nav-l { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .nav-ico { font-size: 18px; flex-shrink: 0; }
+  .nav-t { font-size: 13px; font-weight: 800; white-space: nowrap; }
+  .nav-s { font-size: 11px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 132px; }
+  .dot { width: 8px; height: 8px; border-radius: 99px; background: #64748b; flex-shrink: 0; }
+  .dot.green { background: #10b981; }
+  .dot.amber { background: #f59e0b; }
+  .dot.red { background: #ef4444; }
+  .rail-foot {
+    margin-top: auto; padding: 10px; border-radius: 12px; background: var(--panel2);
+    border: 1px solid var(--border); font-size: 11.5px; color: var(--muted); line-height: 1.5;
+  }
+
+  .main { flex: 1; min-width: 0; overflow-y: auto; padding: 16px 18px 24px; }
+  .tab { display: none; flex-direction: column; gap: 14px; }
+  .tab.active { display: flex; }
+
+  /* Cards & Grids */
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+  .card.locked { opacity: 0.56; }
+  .card-amber { border-color: var(--amber-bd); }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 960px) {
+    .grid-2 { grid-template-columns: 1fr; }
+    .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .row-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .card-t { font-size: 14px; font-weight: 800; }
+  .card-d { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+
+  .code-box {
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 12px;
+    padding: 9px 12px; font-size: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .sub-box {
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 12px;
+    padding: 10px 12px; font-size: 12px;
+  }
+
+  /* Fat-finger Controls */
+  .t-sw {
+    position: relative; width: 54px; height: 32px; border-radius: 999px;
+    background: rgba(148,163,184,0.34); border: 1px solid var(--border);
+    cursor: pointer; transition: all 0.16s ease; flex-shrink: 0;
+  }
+  .t-sw::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px;
+    border-radius: 999px; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,0.28);
+    transition: transform 0.16s ease;
+  }
+  .t-sw.on { background: #2563eb; border-color: #3b82f6; }
+  .t-sw.on-green { background: #059669; border-color: #10b981; }
+  .t-sw.on-red { background: #dc2626; border-color: #ef4444; }
+  .t-sw.on::after, .t-sw.on-green::after, .t-sw.on-red::after { transform: translateX(22px); }
+  .t-sw:disabled { opacity: 0.42; cursor: not-allowed; }
+
+  .btn {
+    min-height: 40px; padding: 0 14px; border-radius: 11px; font-size: 12.5px; font-weight: 700;
+    border: 1px solid var(--border); background: var(--panel2); color: var(--text);
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    white-space: nowrap; transition: all 0.12s ease;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--accent); background: var(--hover); }
+  .btn:active:not(:disabled) { transform: scale(0.97); }
+  .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+  .btn-sm { min-height: 32px; padding: 0 10px; font-size: 12px; border-radius: 9px; }
+  .btn-primary { background: #2563eb; border-color: #3b82f6; color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+  .btn-danger { background: var(--red-bg); border-color: var(--red-bd); color: var(--red-t); }
+  .btn-danger-solid { background: #dc2626; border-color: #ef4444; color: #fff; }
+
+  .seg { display: grid; gap: 8px; }
+  .seg-2 { grid-template-columns: repeat(2, 1fr); }
+  .seg-3 { grid-template-columns: repeat(3, 1fr); }
+  .seg-5 { grid-template-columns: repeat(5, 1fr); }
+  .seg-btn {
+    min-height: 40px; border-radius: 11px; border: 1px solid var(--border); background: var(--panel2);
+    color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer; transition: all 0.14s ease;
+  }
+  .seg-btn.active { background: #2563eb; border-color: #3b82f6; color: #fff; }
+  .seg-btn.active-amber { background: #d97706; border-color: #f59e0b; color: #fff; }
+
+  .bar-track { width: 100%; height: 8px; border-radius: 99px; background: rgba(148,163,184,0.22); overflow: hidden; }
+  .bar-fill { height: 100%; background: #3b82f6; border-radius: 99px; transition: width 0.25s ease; }
+
+  .scene-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 15px; padding: 14px;
+    text-align: left; cursor: pointer; color: var(--text); transition: all 0.14s ease;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .scene-card:hover { border-color: var(--accent); }
+  .scene-card.on { border-color: #10b981; background: var(--green-bg); }
+
+  .chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--panel2); color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .chip.on { background: var(--active); border-color: rgba(59,130,246,0.48); color: var(--accent-t); }
+
+  .inp {
+    min-height: 40px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--border);
+    background: var(--code-bg); color: var(--text); font-size: 12.5px; outline: none;
+  }
+  .inp:focus { border-color: var(--accent); }
+  textarea.inp { padding: 10px 12px; min-height: 88px; resize: vertical; width: 100%; }
+
+  /* Table */
+  .tbl-wrap { overflow-x: auto; border-radius: 14px; border: 1px solid var(--border); background: var(--panel); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th { text-align: left; padding: 10px 12px; background: var(--panel2); color: var(--muted); border-bottom: 1px solid var(--border); font-weight: 700; }
+  td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  .star-btn { background: none; border: none; font-size: 16px; cursor: pointer; padding: 2px 6px; color: var(--muted); }
+  .star-btn.on { color: #f59e0b; }
+
+  /* Modals & Toast */
+  .modal-bg {
+    display: none; position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,0.62);
+    align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-bg.show { display: flex; }
+  .modal {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 18px;
+    max-width: 460px; width: 100%; padding: 20px; display: flex; flex-direction: column; gap: 14px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.5);
+  }
+  .toast {
+    display: none; position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    z-index: 100; background: #0f172a; color: #fff; border: 1px solid rgba(59,130,246,0.5);
+    padding: 9px 18px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.45); max-width: 88vw; text-align: center;
+  }
+  .toast.show { display: block; }
+  .stat-k { font-size: 11px; color: var(--muted); }
+  .stat-v { font-size: 15px; font-weight: 800; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Persistent Factory Mode Safety Banner -->
+  <div id="factoryBanner" class="factory-banner">
+    <span>⚠️ 工厂模式内存态已开启（GUI_factoryMode=true · LimitOverride=true 防 24km/h 限速护栏生效，未写入网关 EEPROM）</span>
+    <button class="factory-exit-btn" onclick="setFactoryMode(false)">一键安全退出工厂模式</button>
+  </div>
+
+  <!-- Header -->
+  <header class="hdr">
+    <div class="hdr-l">
+      <div class="brand-ico">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9.5 12l1.7 1.7L15 9.8"/></svg>
+      </div>
+      <div>
+        <div class="hdr-title">
+          <span>特斯拉工程工具箱</span>
+          <span class="pill pill-blue">v1.1.2 · L4 Root</span>
+          <span id="hdrFwPill" class="pill mono">INFOZ · 2026.x</span>
+          <span id="hdrPersistPill" class="pill pill-green">💾 开关持久化</span>
+        </div>
+        <div class="hdr-sub">零根分区补丁 · OTA 拦截与安全清包 / 重启开关持久化 / 车主独立 SSH / 工程模式安全护栏 / DataValue 探针</div>
+      </div>
+    </div>
+    <div class="hdr-r">
+      <span id="hdrGear" class="pill pill-green">🅿️ P 档安全就绪</span>
+      <button class="btn btn-danger btn-sm" onclick="doPanicReset()">🛡️ 一键恢复原厂安全态</button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="body">
+    <aside class="rail">
+      <button id="nav-ssh" class="nav-btn active" onclick="switchTab('ssh')">
+        <div class="nav-l">
+          <span class="nav-ico">🔑</span>
+          <div>
+            <div class="nav-t">SSH 与防休眠</div>
+            <div id="navSshSub" class="nav-s">端口 2222 · 探测中</div>
+          </div>
+        </div>
+        <span id="navSshDot" class="dot"></span>
+      </button>
+
+      <button id="nav-ota" class="nav-btn" onclick="switchTab('ota')">
+        <div class="nav-l">
+          <span class="nav-ico">🛡️</span>
+          <div>
+            <div class="nav-t">OTA 升级管控</div>
+            <div id="navOtaSub" class="nav-s">原厂默认拉取</div>
+          </div>
+        </div>
+        <span id="navOtaDot" class="dot"></span>
+      </button>
+
+      <button id="nav-modes" class="nav-btn" onclick="switchTab('modes')">
+        <div class="nav-l">
+          <span class="nav-ico">⚙️</span>
+          <div>
+            <div class="nav-t">工程与隐藏模式</div>
+            <div id="navModeSub" class="nav-s">当前：原厂默认</div>
+          </div>
+        </div>
+        <span id="navModeDot" class="dot"></span>
+      </button>
+
+      <button id="nav-maint" class="nav-btn" onclick="switchTab('maint')">
+        <div class="nav-l">
+          <span class="nav-ico">🛠️</span>
+          <div>
+            <div class="nav-t">系统维护与急救</div>
+            <div class="nav-s">软重载 / 截屏 / 清缓存</div>
+          </div>
+        </div>
+      </button>
+
+      <button id="nav-dv" class="nav-btn" onclick="switchTab('dv')">
+        <div class="nav-l">
+          <span class="nav-ico">📡</span>
+          <div>
+            <div class="nav-t">DataValue 探针</div>
+            <div id="navDvSub" class="nav-s">实时车辆总线信号</div>
+          </div>
+        </div>
+      </button>
+
+      <div class="rail-foot">
+        <div style="font-weight:800;color:var(--text);margin-bottom:4px;">💾 零根分区 · 开关持久化</div>
+        全部开关状态持久化存于 <span class="mono">/opt/games/var</span>，重启激活、S3 唤醒或重载桌面后自动恢复；未激活/卸载即 100% 回归原厂。
+      </div>
+    </aside>
+
+    <main class="main">
+
+      <!-- ==================== TAB 1: SSH & KEEP AWAKE ==================== -->
+      <section id="tab-ssh" class="tab active">
+        <div class="card">
+          <div class="row" style="flex-wrap:wrap;">
+            <div style="flex:1;min-width:260px;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                <span id="sshStatePill" class="pill pill-green">● 车主独立 SSH 运行中</span>
+                <span class="card-d" style="margin:0;">绕过实车只读 rootfs 与原厂 CA 证书，独立监听不干扰原厂 22 端口</span>
+              </div>
+              <div class="grid-2" style="gap:10px;">
+                <div class="code-box">
+                  <div style="min-width:0;">
+                    <div class="stat-k">局域网 Wi-Fi / 以太网</div>
+                    <div id="sshCmdLan" class="mono" style="font-weight:700;margin-top:2px;overflow:hidden;text-overflow:ellipsis;">ssh -p 2222 root@...</div>
+                  </div>
+                  <button class="btn btn-sm" onclick="copyText(document.getElementById('sshCmdLan').textContent)">复制</button>
+                </div>
+                <div class="code-box">
+                  <div style="min-width:0;">
+                    <div class="stat-k">ZeroTier / Tailscale 异地组网地址</div>
+                    <div id="sshCmdZt" class="mono" style="font-weight:700;margin-top:2px;overflow:hidden;text-overflow:ellipsis;">未检测到异地组网 IP</div>
+                  </div>
+                  <button class="btn btn-sm" onclick="copyText(document.getElementById('sshCmdZt').textContent)">复制</button>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
+              <span style="font-size:12px;font-weight:800;">车主 SSH 总开关</span>
+              <button id="swMasterSsh" class="t-sw" onclick="doAction('toggle-ssh')"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <!-- Gate 1: Firewall -->
+          <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="row-top">
+              <div>
+                <div class="card-t">1. 防火墙 iptables 动态穿透</div>
+                <div class="card-d">实车 <span class="mono">/sbin/firewall</span> 默认 DROP 入站，关闭后自动 <span class="mono">-D</span> 无痕还原</div>
+              </div>
+              <button id="swFw" class="t-sw" onclick="toggleFw()"></button>
+            </div>
+            <div class="seg seg-2">
+              <button id="btnScopeLan" class="seg-btn" onclick="doAction('set-fw-scope lan')">Wi-Fi + ZT + TS</button>
+              <button id="btnScopeAll" class="seg-btn" onclick="doAction('set-fw-scope all')">全网卡放行</button>
+            </div>
+            <div id="fwRuleTxt" class="code-box mono" style="font-size:11.5px;color:var(--green-t);">检测防火墙规则中...</div>
+          </div>
+
+          <!-- Gate 2: Motion Override -->
+          <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="row-top">
+              <div>
+                <div class="card-t">2. 行车 D/R 档不断连解锁</div>
+                <div class="card-d">管理原厂 <span class="mono">/var/etc/override-ssh</span> 标志位，解决挂挡即踢下线</div>
+              </div>
+              <button id="swMotion" class="t-sw" onclick="toggleMotion()"></button>
+            </div>
+            <div class="sub-box">
+              <div class="row">
+                <span style="color:var(--muted);">/sbin/ssh-config 实时判定</span>
+                <span id="motionTxt" style="font-weight:800;color:var(--green-t);">--</span>
+              </div>
+              <div style="color:var(--muted);margin-top:6px;">关闭后立即删除标志文件，恢复挂 D/R 档拒绝新 SSH 会话。</div>
+            </div>
+          </div>
+
+          <!-- Gate 3: Keep Car Awake -->
+          <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="row-top">
+              <div>
+                <div class="card-t">3. 锁车防休眠保活 (Keep Awake)</div>
+                <div class="card-d">定时调用原厂 <span class="mono">keep-ice-alive-permissive</span>，锁车离车不断网</div>
+              </div>
+              <span id="awakePill" class="pill pill-blue">未开启</span>
+            </div>
+            <div class="seg seg-5">
+              <button id="aw-0" class="seg-btn" onclick="doAction('set-awake 0')">关闭</button>
+              <button id="aw-30" class="seg-btn" onclick="doAction('set-awake 30')">30m</button>
+              <button id="aw-60" class="seg-btn" onclick="doAction('set-awake 60')">60m</button>
+              <button id="aw-120" class="seg-btn" onclick="doAction('set-awake 120')">120m</button>
+              <button id="aw-999" class="seg-btn" onclick="doAction('set-awake 999')">持续</button>
+            </div>
+            <div class="bar-track"><div id="awakeBar" class="bar-fill" style="width:0%"></div></div>
+          </div>
+
+          <!-- Gate 4: Keys & Temporary Emergency Password -->
+          <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+            <div class="row-top">
+              <div>
+                <div class="card-t">4. 车主公钥保险箱 & 30 分钟限时密码</div>
+                <div class="card-d">持久化于 <span class="mono">/opt/games/var/.../authorized_keys</span></div>
+              </div>
+              <span id="keyCntPill" class="pill pill-green">0 把公钥</span>
+            </div>
+            <div id="keyList" style="display:flex;flex-direction:column;gap:6px;max-height:110px;overflow-y:auto;"></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-sm" onclick="doAction('import-usb-keys')">💾 从 U 盘导入公钥</button>
+              <button class="btn btn-sm" onclick="openAddKeyModal()">➕ 手动粘贴/录入公钥</button>
+            </div>
+            <div class="sub-box row">
+              <div style="min-width:0;">
+                <div style="font-weight:800;">临时救急密码（30 分钟自动失效）</div>
+                <div id="tempPwdTxt" class="mono" style="color:var(--muted);margin-top:3px;">当前已关闭 · 仅允许公钥认证</div>
+              </div>
+              <button id="swTempPwd" class="t-sw" onclick="toggleTempPwd()"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card row" style="padding:12px 16px;flex-wrap:wrap;">
+          <span style="font-size:13px;font-weight:800;">PlaidBox 多栖入口联动</span>
+          <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:12.5px;">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input id="chkTopbar" type="checkbox" style="width:18px;height:18px;accent-color:#2563eb;" onchange="doAction('set-surface topbar=' + this.checked)">
+              <span>车机顶栏显示 SSH/防休眠微胶囊</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input id="chkSwitch" type="checkbox" style="width:18px;height:18px;accent-color:#2563eb;" onchange="doAction('set-surface switch=' + this.checked)">
+              <span>加入顶栏「开关中心」</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: OTA GUARD & SAFE CLEANER ==================== -->
+      <section id="tab-ota" class="tab">
+        <div class="card">
+          <div class="row-top" style="flex-wrap:wrap;">
+            <div style="flex:1;min-width:260px;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <span id="otaStatePill" class="pill">○ 原厂 OTA 默认允许</span>
+                <span id="otaSafePill" class="pill pill-green">✓ 非刷写阶段 · 安全就绪</span>
+                <span class="pill pill-blue">💾 重启持久化</span>
+              </div>
+              <div class="card-d" style="margin:0;">
+                采用<strong>零根分区三层拦截</strong>（挂起 <span class="mono">zen-updater</span> &amp; <span class="mono">updater-envoy</span> + <span class="mono">iptables</span> 按 UID 阻断外网拉取 + 取消夜间 Wi-Fi 预约唤醒），完全放行车内 <span class="mono">192.168.90.0/22</span> 通信，不触发任何原厂故障码。
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
+              <span style="font-size:12px;font-weight:800;">停止拉取系统固件 OTA</span>
+              <button id="swOtaBlock" class="t-sw" onclick="toggleOtaBlock()"></button>
+            </div>
+          </div>
+
+          <div class="grid-4" style="margin-top:12px;">
+            <div class="sub-box">
+              <div class="stat-k">推送目标版本 / 状态</div>
+              <div id="otaTargetTxt" class="stat-v mono" style="font-size:13.5px;">暂无推送</div>
+            </div>
+            <div class="sub-box">
+              <div class="stat-k">系统固件暂存包</div>
+              <div id="otaFwMbTxt" class="stat-v mono" style="font-size:13.5px;color:var(--amber-t);">0.0 MB</div>
+            </div>
+            <div class="sub-box">
+              <div class="stat-k">地图 / 游戏暂存包</div>
+              <div id="otaMapsMbTxt" class="stat-v mono" style="font-size:13.5px;">0.0 MB</div>
+            </div>
+            <div class="sub-box">
+              <div class="stat-k">更新守护 &amp; 防火墙</div>
+              <div id="otaDaemonsTxt" class="stat-v mono" style="font-size:12.5px;color:var(--muted);">探测中...</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="row-top">
+              <div>
+                <div class="card-t">🗺️ 同时停止拉取导航地图与游戏包更新</div>
+                <div class="card-d">额外挂起并阻断 <span class="mono">gadget-updater</span> (UID 777) 外网下载；默认关闭以便仅冻结系统固件版本时仍可接收导航地图更新。</div>
+              </div>
+              <button id="swOtaMaps" class="t-sw" onclick="toggleOtaMaps()"></button>
+            </div>
+            <div class="row-top" style="padding-top:10px;border-top:1px solid var(--border);">
+              <div>
+                <div class="card-t">♻️ 启动时自动清理残留半成品固件包</div>
+                <div class="card-d">开启 OTA 拦截期间，每次激活/重启处于 P 档且非刷写态时自动清除未下完的 <span class="mono">.download*</span> 与 <span class="mono">zen-updater</span> 暂存，免手工维护。</div>
+              </div>
+              <button id="swOtaAutoClean" class="t-sw" onclick="toggleOtaAutoClean()"></button>
+            </div>
+          </div>
+
+          <div id="otaCleanCard" class="card card-amber" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+            <div>
+              <div class="row">
+                <div class="card-t">🗑️ 安全清理已下载的 OTA 安装包</div>
+                <span id="otaCleanLockPill" class="pill pill-amber">🅿️ P 档 · 刷写联锁</span>
+              </div>
+              <div class="card-d" style="margin-top:6px;">
+                严格遵循原厂 <span class="mono">restart-updater</span> 与 <span class="mono">update-cleanup-tasks</span> 安全流程：先核验 <span class="mono">gostaged / in-syncterm / GatewayInProgress</span> 确保未处于刷写态，再安全清理 <span class="mono">/var/spool/zen-updater</span> 与分段缓存并执行 <span class="mono">update-progress reset</span> 消除中控更新黄钟提示。<strong>绝不触碰系统分区或 PlaidBox 数据。</strong>
+              </div>
+            </div>
+            <div class="row" style="flex-wrap:wrap;">
+              <span id="otaTotalFreeTxt" class="mono" style="font-size:12px;color:var(--amber-t);font-weight:700;">当前可安全清理：0.0 MB</span>
+              <button id="btnCleanOta" class="btn btn-primary" onclick="openOtaCleanModal()">安全清理已下载 OTA 包</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: HIDDEN ENGINEERING MODES ==================== -->
+      <section id="tab-modes" class="tab">
+        <div class="card row" style="padding:12px 16px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:240px;">
+            <div class="card-t">💾 工程与场景开关重启持久化引擎</div>
+            <div class="card-d">开启后，下方服务模式、开发者模式、调试菜单、展厅模式、副驾娱乐与 007 彩蛋均自动保存至 <span class="mono">/opt/games/var</span>，在重启激活、S3 休眠唤醒或重载桌面后自动恢复（工厂模式与黑屏清洁模式出于行车/防误触安全始终仅本次会话生效）。</div>
+          </div>
+          <button id="swPersistModes" class="t-sw" onclick="togglePersistModes()"></button>
+        </div>
+        <div class="grid-2">
+          <!-- Service Mode -->
+          <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="row-top">
+              <div>
+                <div class="card-t">服务模式 · Service Mode / Plus</div>
+                <div class="card-d">直写 <span class="mono">GUI_serviceMode / Plus</span> 并联动 <span class="mono">service-ui</span>，免输口令直达底盘/热管理/标定面板</div>
+              </div>
+              <span id="svcPill" class="pill">未开启</span>
+            </div>
+            <div class="seg seg-3">
+              <button id="svc-off" class="seg-btn" onclick="doAction('set-service-mode off')">关闭</button>
+              <button id="svc-std" class="seg-btn" onclick="doAction('set-service-mode std')">标准服务模式</button>
+              <button id="svc-plus" class="seg-btn" onclick="doAction('set-service-mode plus')">Service Plus</button>
+            </div>
+          </div>
+
+          <!-- Developer Mode -->
+          <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="row-top">
+              <div>
+                <div class="card-t">UI 开发者模式 & 诊断菜单</div>
+                <div class="card-d">原厂 <span class="mono">GUI_developerMode</span> + 顶栏工程调试抽屉</div>
+              </div>
+              <button id="swDev" class="t-sw" onclick="toggleFlag('GUI_developerMode', !cur.modes.developer_mode)"></button>
+            </div>
+            <div class="chip-row">
+              <button id="chipDbg" class="chip" onclick="toggleFlag('GUI_debugToolsMenu', !cur.modes.debug_tools_menu)">Debug Tools 菜单</button>
+              <button id="chipDas" class="chip" onclick="toggleFlag('GUI_dasDebugOn', !cur.modes.das_debug)">DAS 智驾视觉层</button>
+              <button id="chipChr" class="chip" onclick="toggleFlag('GUI_chromiumDebugLogsEnabled', !cur.modes.chromium_logs)">Chromium 日志</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Factory Mode Guardrail -->
+        <div id="factoryCard" class="card card-amber">
+          <div class="row-top">
+            <div style="flex:1;min-width:0;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="card-t">🏭 工厂模式 (Factory Mode · 安全内存态)</span>
+                <span id="factoryLockPill" class="pill pill-amber">🅿️ 仅限驻车 P 档</span>
+              </div>
+              <div class="card-d" style="margin-top:6px;">
+                采用纯内存 UI 级切换（<span class="mono">sdv GUI_factoryMode true</span>），并自动先行置位
+                <span class="mono" style="font-weight:800;color:var(--amber-t);">GUI_factoryModeLimitOverride=true</span>
+                防 24 km/h 限速锁；<strong>绝不改写网关 EEPROM</strong>，车机重启或点顶部横幅即 100% 恢复原厂。
+              </div>
+            </div>
+            <button id="swFactory" class="t-sw" onclick="requestFactoryToggle()"></button>
+          </div>
+        </div>
+
+        <!-- 4 Scene Cards -->
+        <div style="font-size:12px;font-weight:800;color:var(--muted);">实用场景与趣味彩蛋快捷开关</div>
+        <div class="grid-4">
+          <button id="sc-showroom" class="scene-card" onclick="toggleFlag('GUI_showroomMode', !cur.modes.showroom_mode)">
+            <div class="row"><span style="font-size:20px;">🏢</span><span class="pill" style="padding:2px 8px;">关闭</span></div>
+            <div class="card-t" style="font-size:13px;">展厅常亮模式</div>
+            <div class="card-d">Showroom 驻车不黑屏</div>
+          </button>
+
+          <button id="sc-clean" class="scene-card" onclick="toggleFlag('GUI_screenCleaningMode', !cur.modes.screen_cleaning)">
+            <div class="row"><span style="font-size:20px;">🧼</span><span class="pill" style="padding:2px 8px;">关闭</span></div>
+            <div class="card-t" style="font-size:13px;">屏幕清洁模式</div>
+            <div class="card-d">全黑防误触擦拭屏幕</div>
+          </button>
+
+          <button id="sc-pass" class="scene-card" onclick="toggleFlag('GUI_arcadePassengerPlayAllowed', !cur.modes.passenger_arcade)">
+            <div class="row"><span style="font-size:20px;">🎮</span><span class="pill" style="padding:2px 8px;">关闭</span></div>
+            <div class="card-t" style="font-size:13px;">副驾行车娱乐解锁</div>
+            <div class="card-d">行车游戏/剧院/浏览器视频 (免座椅感应)</div>
+          </button>
+
+          <button id="sc-007" class="scene-card" onclick="toggleFlag('GUI_007Mode', !cur.modes.mode_007)">
+            <div class="row"><span style="font-size:20px;">🕵️</span><span class="pill" style="padding:2px 8px;">关闭</span></div>
+            <div class="card-t" style="font-size:13px;">007 潜艇彩蛋</div>
+            <div class="card-d">车模变身莲花潜艇</div>
+          </button>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: SYSTEM MAINTENANCE ==================== -->
+      <section id="tab-maint" class="tab">
+        <div class="grid-2">
+          <div id="reloadCard" class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+            <div>
+              <div class="row">
+                <div class="card-t">⚡ 3 秒极速重载中控桌面</div>
+                <span class="pill pill-green">推荐 · P 档</span>
+              </div>
+              <div class="card-d">执行 <span class="mono">sv restart qtcar</span>，仅刷新桌面与图标，不断蓝牙/音频，比方向盘双滚轮快 10 倍。</div>
+            </div>
+            <button id="btnReloadUi" class="btn btn-primary" onclick="doSimple('reload-ui')">立即软重载中控桌面</button>
+          </div>
+
+          <div id="rebootCard" class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+            <div>
+              <div class="row">
+                <div class="card-t">🔄 完整重启车机电脑 (CID)</div>
+                <span class="pill pill-amber">仅限 P 档</span>
+              </div>
+              <div class="card-d">调用原厂 <span class="mono">emit-reboot-cid</span>，等效长按方向盘双滚轮，重启后自动回归原厂内存状态。</div>
+            </div>
+            <button id="btnRebootCid" class="btn" onclick="openModal('rebootModal')">触发完整重启 (需二次确认)</button>
+          </div>
+
+          <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+            <div>
+              <div class="card-t">📸 一键原生全屏截图直存 U 盘</div>
+              <div class="card-d">通过原厂 <span class="mono">imlib2_grab</span> 抓取 1920×1200 无损 PNG，有 U 盘时直存 <span class="mono">/mnt/usb/PlaidBox_Screenshots/</span>（兼容 <span class="mono">/media</span>）并弹原生提示。</div>
+            </div>
+            <button class="btn" onclick="doSimple('screenshot')">立即全屏截屏</button>
+          </div>
+
+          <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+            <div>
+              <div class="card-t">🧹 缓存清理 & 服务修复</div>
+              <div class="card-d">清理 Mesa 着色器缓存、浏览器缓存与超大日志，或重启 OTA 更新器 / 网络栈。</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn" style="flex:1;" onclick="doSimple('clean-cache')">清理缓存</button>
+              <button class="btn" style="flex:1;" onclick="doSimple('restart-updater')">重启 OTA 更新器</button>
+              <button class="btn" style="flex:1;" onclick="doSimple('reset-network')">重载网络栈</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="card-t">💬 特斯拉原厂中控弹窗广播测试 (`CenterDisplayDbus.displayMessage`)</div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <input id="popupInput" class="inp" style="flex:1;min-width:220px;" type="text" value="✓ PlaidBox 工程工具箱已就绪 · 车机运行状态 100% 正常">
+            <button class="btn btn-primary" onclick="sendPopupTest()">弹出原生车机卡片</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: DATAVALUE BUS EXPLORER ==================== -->
+      <section id="tab-dv" class="tab">
+        <div class="grid-5">
+          <div class="card" style="padding:11px 13px;"><div class="stat-k">CPU 负载</div><div id="hwCpu" class="stat-v mono">--%</div></div>
+          <div class="card" style="padding:11px 13px;"><div class="stat-k">APU 温度</div><div id="hwTemp" class="stat-v mono" style="color:var(--green-t);">--</div></div>
+          <div class="card" style="padding:11px 13px;"><div class="stat-k">内存占用</div><div id="hwMem" class="stat-v mono">--</div></div>
+          <div class="card" style="padding:11px 13px;"><div class="stat-k">/opt 剩余</div><div id="hwOpt" class="stat-v mono">--</div></div>
+          <div class="card" style="padding:11px 13px;"><div class="stat-k">低压电瓶</div><div id="hwLv" class="stat-v mono" style="color:var(--accent-t);">--</div></div>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input id="dvSearch" class="inp" style="flex:1;min-width:220px;" type="text" placeholder="搜索全量车辆 DataValue（如 BMS_ / GUI_ / VAPI_ / HVAC_）..." oninput="debouncedDvQuery()">
+          <button class="btn btn-sm" onclick="loadDvTable()">刷新</button>
+        </div>
+
+        <div class="chip-row">
+          <button id="dvc-star" class="chip" onclick="setDvCat('star')">⭐ 盯盘收藏</button>
+          <button id="dvc-all" class="chip on" onclick="setDvCat('all')">全部信号</button>
+          <button id="dvc-BMS" class="chip" onclick="setDvCat('BMS')">BMS 三电</button>
+          <button id="dvc-GUI" class="chip" onclick="setDvCat('GUI')">GUI 界面</button>
+          <button id="dvc-VAPI" class="chip" onclick="setDvCat('VAPI')">VAPI 车身</button>
+          <button id="dvc-HVAC" class="chip" onclick="setDvCat('HVAC')">HVAC 热管理</button>
+          <button id="dvc-DAS" class="chip" onclick="setDvCat('DAS')">DAS 智驾</button>
+        </div>
+
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:52px;">盯盘</th>
+                <th>信号名 (DataValue)</th>
+                <th>实时数值</th>
+                <th style="text-align:right;width:130px;">操作</th>
+              </tr>
+            </thead>
+            <tbody id="dvBody">
+              <tr><td colspan="4" style="text-align:center;color:var(--muted);padding:20px;">点击「DataValue 探针」自动加载实时总线信号...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<!-- Factory Mode Confirmation Modal -->
+<div id="factoryModal" class="modal-bg">
+  <div class="modal" style="border-color:var(--red-bd);">
+    <div style="font-size:16px;font-weight:800;">⚠️ 确认开启安全内存态「工厂模式」？</div>
+    <div style="font-size:12.5px;color:var(--muted);line-height:1.6;">
+      • 将仅在内存中置位 <span class="mono">GUI_factoryMode=true</span> 与 <span class="mono" style="color:var(--amber-t);">GUI_factoryModeLimitOverride=true</span>（防止 24 km/h 工厂限速锁）。<br>
+      • 绝不改写网关持久化 EEPROM，严禁在行驶中使用。<br>
+      • 随时点击顶部红色横幅或重启车机即可 100% 恢复原厂。
+    </div>
+    <div class="seg seg-2">
+      <button class="btn" onclick="closeModal('factoryModal')">取消</button>
+      <button class="btn btn-danger-solid" onclick="closeModal('factoryModal'); setFactoryMode(true)">我已知晓 · 立即开启</button>
+    </div>
+  </div>
+</div>
+
+<!-- Reboot CID Confirmation Modal -->
+<div id="rebootModal" class="modal-bg">
+  <div class="modal" style="border-color:var(--amber-bd);">
+    <div style="font-size:16px;font-weight:800;">🔄 确认完整重启车机电脑 (CID)？</div>
+    <div style="font-size:12.5px;color:var(--muted);line-height:1.6;">
+      中控屏将黑屏约 45 秒并完全重启（等效长按方向盘双滚轮）。重启后车机自动恢复 100% 原厂内存状态，如需再次激活 PlaidBox 请执行一键激活命令。
+    </div>
+    <div class="seg seg-2">
+      <button class="btn" onclick="closeModal('rebootModal')">取消</button>
+      <button class="btn btn-danger-solid" onclick="closeModal('rebootModal'); doSimple('reboot-cid')">确认完整重启</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add SSH Key Modal -->
+<div id="addKeyModal" class="modal-bg">
+  <div class="modal">
+    <div style="font-size:15px;font-weight:800;">➕ 添加车主 SSH 公钥</div>
+    <div style="font-size:12px;color:var(--muted);">粘贴完整的 <span class="mono">ssh-ed25519 ...</span> 或 <span class="mono">ssh-rsa ...</span> 公钥行，永久保存至 <span class="mono">/opt</span>：</div>
+    <textarea id="keyPasteInput" class="inp mono" placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... user@macbook"></textarea>
+    <div class="seg seg-2">
+      <button class="btn" onclick="closeModal('addKeyModal')">取消</button>
+      <button class="btn btn-primary" onclick="submitNewKey()">保存至保险箱</button>
+    </div>
+  </div>
+</div>
+
+<!-- Safe OTA Package Cleanup Modal -->
+<div id="otaCleanModal" class="modal-bg">
+  <div class="modal" style="border-color:var(--amber-bd);">
+    <div style="font-size:16px;font-weight:800;">🗑️ 确认安全清理已下载的 OTA 安装包？</div>
+    <div style="font-size:12.5px;color:var(--muted);line-height:1.6;">
+      • 已通过原厂刷写态安全联锁检查（当前非刷写中、处于 P 驻车档）。<br>
+      • 将安全清空 <span class="mono">/var/spool/zen-updater</span> 与分段残留缓存，并执行 <span class="mono">update-progress reset</span> 清除中控屏「下载完成/等待安装」提示。<br>
+      • 绝不修改根分区、已激活固件槽位或任何 PlaidBox 应用数据。<br>
+      • 建议保持「停止拉取系统固件 OTA」处于开启状态，防止清理后车机连 Wi-Fi 立即重新下载。
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;padding:8px 10px;border-radius:10px;background:var(--panel2);border:1px solid var(--border);">
+      <input id="chkCleanMaps" type="checkbox" style="width:18px;height:18px;accent-color:#d97706;">
+      <span>同时清理已下载未安装的导航地图 / 游戏暂存包 (<span id="modalMapsMb" class="mono">0.0 MB</span>)</span>
+    </label>
+    <div class="seg seg-2">
+      <button class="btn" onclick="closeModal('otaCleanModal')">取消</button>
+      <button class="btn btn-primary" onclick="confirmCleanOta()">确认安全清理</button>
+    </div>
+  </div>
+</div>
+
+<!-- DataValue Edit Modal -->
+<div id="dvEditModal" class="modal-bg">
+  <div class="modal">
+    <div style="font-size:15px;font-weight:800;">在线写入安全白名单 DataValue</div>
+    <div id="dvEditKey" class="code-box mono" style="font-weight:800;color:var(--accent-t);"></div>
+    <input id="dvEditVal" class="inp mono" type="text">
+    <div class="seg seg-2">
+      <button class="btn" onclick="closeModal('dvEditModal')">取消</button>
+      <button class="btn btn-primary" onclick="submitDvEdit()">执行 sdv 写入</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+let cur = {
+  gear: 'P',
+  persist_modes: true,
+  ssh: { enabled: true, running: false, port: 2222, fw_enabled: true, fw_scope: 'lan', motion_ssh: true, awake_mode: 0, awake_rem_min: 0, temp_pwd_enabled: false, temp_pwd: '', temp_pwd_rem_sec: 0, show_topbar: true, show_switch: true, keys: [] },
+  ota: { block_enabled: false, block_maps: false, auto_clean: false, fw_rule_active: false, zen_state: 'unknown', envoy_state: 'unknown', gadget_state: 'unknown', flashing_busy: false, busy_reason: '', target_version: '', update_status: 'None', update_state: 'Idle', download_pct: 0, scheduled: false, fw_staged_mb: '0.0', maps_staged_mb: '0.0', total_staged_mb: '0.0' },
+  modes: { service_level: 'off', developer_mode: false, debug_tools_menu: false, das_debug: false, chromium_logs: false, factory_mode: false, factory_limit_override: false, showroom_mode: false, screen_cleaning: false, passenger_arcade: false, mode_007: false },
+  hw: { cpu_pct: 0, temp: '--', mem_used_gb: '0.0', mem_total_gb: '0.0', opt_free_gb: '0.0', wifi_ip: '', eth_ip: '', zt_ip: '', ts_ip: '', lv_voltage: '--', firmware: '2026.x' }
+};
+let curTab = 'ssh';
+let dvCat = 'all';
+let dvEditTarget = '';
+let dvTimer = null;
+
+function toB64(strOrObj) {
+  const s = typeof strOrObj === 'string' ? strOrObj : JSON.stringify(strOrObj);
+  const bytes = new TextEncoder().encode(s);
+  let bin = '';
+  bytes.forEach(b => bin += String.fromCharCode(b));
+  return btoa(bin);
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function showToast(msg) {
+  if (!msg) return;
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._tbToast);
+  window._tbToast = setTimeout(() => el.classList.remove('show'), 2800);
+}
+
+function openModal(id) { document.getElementById(id).classList.add('show'); }
+function closeModal(id) { document.getElementById(id).classList.remove('show'); }
+
+function copyText(txt) {
+  if (!txt || txt.indexOf('未检测') >= 0) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(() => showToast('已复制：' + txt)).catch(() => showToast(txt));
+  } else {
+    showToast(txt);
+  }
+}
+
+async function runHelper(argStr) {
+  if (!window.TeslaAppStoreBridge) return { ok: false, message: 'Bridge 未注入' };
+  const res = await window.TeslaAppStoreBridge.execHost(null, argStr);
+  if (res && res.stdout) {
+    try { return JSON.parse(res.stdout); } catch (e) {}
+  }
+  return { ok: false, message: (res && (res.message || res.stdout)) || '执行失败' };
+}
+
+function switchTab(id) {
+  curTab = id;
+  ['ssh', 'ota', 'modes', 'maint', 'dv'].forEach(t => {
+    document.getElementById('tab-' + t).classList.toggle('active', t === id);
+    document.getElementById('nav-' + t).classList.toggle('active', t === id);
+  });
+  if (id === 'dv') loadDvTable();
+}
+
+function render(d) {
+  if (!d || !d.ok || !d.ssh) return;
+  cur = d;
+  const isP = d.gear === 'P';
+
+  // Header & Factory Banner
+  document.getElementById('factoryBanner').classList.toggle('show', !!d.modes.factory_mode);
+  document.getElementById('hdrFwPill').textContent = 'INFOZ · ' + (d.hw.firmware || '2026.x');
+  const hg = document.getElementById('hdrGear');
+  hg.className = 'pill ' + (isP ? 'pill-green' : 'pill-amber');
+  hg.textContent = isP ? '🅿️ P 档安全就绪' : ('🚗 ' + d.gear + ' 档行驶中 · 高危项已锁');
+
+  // SSH Tab
+  const s = d.ssh;
+  const sp = document.getElementById('sshStatePill');
+  sp.className = 'pill ' + (s.running ? 'pill-green' : 'pill');
+  sp.textContent = s.running ? ('● 车主独立 SSH 运行中 (:' + s.port + ')') : '○ 车主 SSH 已停止';
+  const lanIp = d.hw.wifi_ip || d.hw.eth_ip || '192.168.90.100';
+  document.getElementById('sshCmdLan').textContent = `ssh -p ${s.port} root@${lanIp}`;
+  const vpnIp = d.hw.zt_ip || d.hw.ts_ip || '';
+  document.getElementById('sshCmdZt').textContent = vpnIp ? `ssh -p ${s.port} root@${vpnIp}` : '未检测到 ZeroTier / Tailscale IP';
+
+  document.getElementById('swMasterSsh').className = 't-sw' + (s.enabled ? ' on-green' : '');
+  document.getElementById('swFw').className = 't-sw' + (s.fw_enabled ? ' on-green' : '');
+  document.getElementById('btnScopeLan').className = 'seg-btn' + (s.fw_scope !== 'all' ? ' active' : '');
+  document.getElementById('btnScopeAll').className = 'seg-btn' + (s.fw_scope === 'all' ? ' active' : '');
+  const fwTxt = document.getElementById('fwRuleTxt');
+  if (s.enabled && s.fw_enabled) {
+    fwTxt.style.color = 'var(--green-t)';
+    fwTxt.textContent = `✓ INPUT ACCEPT tcp dpt:${s.port} (${s.fw_scope === 'all' ? '全网卡' : '-i wlan+,zt+,tailscale+,eth0内网'})`;
+  } else {
+    fwTxt.style.color = 'var(--muted)';
+    fwTxt.textContent = '○ 已移除外部放行规则，维持原厂默认 DROP';
+  }
+
+  document.getElementById('swMotion').className = 't-sw' + (s.motion_ssh ? ' on' : '');
+  const mt = document.getElementById('motionTxt');
+  mt.textContent = s.override_file_active ? 'SSH in motion allowed' : '仅限驻车 P 档接入';
+  mt.style.color = s.override_file_active ? 'var(--green-t)' : 'var(--muted)';
+
+  [0, 30, 60, 120, 999].forEach(m => {
+    document.getElementById('aw-' + m).className = 'seg-btn' + (Number(s.awake_mode) === m ? ' active' : '');
+  });
+  const ap = document.getElementById('awakePill');
+  const ab = document.getElementById('awakeBar');
+  if (s.awake_rem_min === 999) {
+    ap.textContent = '持续续租中'; ab.style.width = '100%';
+  } else if (s.awake_rem_min > 0) {
+    ap.textContent = '剩余 ' + s.awake_rem_min + 'm';
+    ab.style.width = Math.min(100, Math.round((s.awake_rem_min / 120) * 100)) + '%';
+  } else {
+    ap.textContent = '未开启'; ab.style.width = '0%';
+  }
+
+  // Keys & Temp Pwd
+  const keys = s.keys || [];
+  document.getElementById('keyCntPill').textContent = keys.length + ' 把公钥';
+  const kl = document.getElementById('keyList');
+  if (!keys.length) {
+    kl.innerHTML = '<div class="sub-box" style="color:var(--muted);">暂无公钥，可点击下方按钮从 U 盘导入或手动录入</div>';
+  } else {
+    kl.innerHTML = keys.map(k => `
+      <div class="sub-box row" style="padding:7px 10px;">
+        <span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(k.preview)}</span>
+        <button class="btn btn-sm btn-danger" style="min-height:26px;padding:0 8px;" onclick="doAction('del-key ${k.line}')">移除</button>
+      </div>
+    `).join('');
+  }
+
+  document.getElementById('swTempPwd').className = 't-sw' + (s.temp_pwd_enabled ? ' on' : '');
+  const tpt = document.getElementById('tempPwdTxt');
+  if (s.temp_pwd_enabled && s.temp_pwd) {
+    const mins = Math.max(1, Math.ceil((s.temp_pwd_rem_sec || 0) / 60));
+    tpt.innerHTML = `临时密码：<strong style="color:var(--amber-t);">${esc(s.temp_pwd)}</strong>（${mins} 分钟后自动卸载 shadow 覆盖）`;
+  } else {
+    tpt.textContent = '当前已关闭 · 仅允许公钥认证';
+  }
+
+  document.getElementById('chkTopbar').checked = !!s.show_topbar;
+  document.getElementById('chkSwitch').checked = !!s.show_switch;
+
+  // Nav SSH Badge
+  document.getElementById('navSshDot').className = 'dot ' + (s.running ? 'green' : '');
+  document.getElementById('navSshSub').textContent = s.running ? (`端口 ${s.port} · ` + (s.fw_enabled ? '已放行' : '仅本机')) : '服务已停止';
+
+  // OTA Guard Tab & Nav Badge
+  const o = d.ota || cur.ota;
+  const osp = document.getElementById('otaStatePill');
+  osp.className = 'pill ' + (o.block_enabled ? 'pill-amber' : '');
+  osp.textContent = o.block_enabled ? '🛡️ OTA 拉取已拦截 (生效中)' : '○ 原厂 OTA 默认允许';
+
+  const osafe = document.getElementById('otaSafePill');
+  osafe.className = 'pill ' + (o.flashing_busy ? 'pill-red' : 'pill-green');
+  osafe.textContent = o.flashing_busy ? ('🔒 刷写中: ' + (o.busy_reason || 'busy')) : '✓ 非刷写阶段 · 安全就绪';
+
+  const swOta = document.getElementById('swOtaBlock');
+  swOta.className = 't-sw' + (o.block_enabled ? ' on-green' : '');
+  swOta.disabled = !!o.flashing_busy && !o.block_enabled;
+  document.getElementById('swOtaMaps').className = 't-sw' + (o.block_maps ? ' on' : '');
+  document.getElementById('swOtaAutoClean').className = 't-sw' + (o.auto_clean ? ' on' : '');
+
+  const tv = (o.target_version || '').trim();
+  const dlTxt = Number(o.download_pct || 0) > 0 ? (` (${o.download_pct}%)`) : '';
+  document.getElementById('otaTargetTxt').textContent = tv ? (`${tv} · ${o.update_state || o.update_status}${dlTxt}`) : (`暂无推送 (${o.update_status || 'None'})`);
+  document.getElementById('otaFwMbTxt').textContent = (o.fw_staged_mb || '0.0') + ' MB';
+  document.getElementById('otaMapsMbTxt').textContent = (o.maps_staged_mb || '0.0') + ' MB';
+  document.getElementById('otaDaemonsTxt').textContent = `zen:${o.zen_state || '?'} · env:${o.envoy_state || '?'} · fw:${o.fw_rule_active ? 'BLOCK' : 'OFF'}`;
+  document.getElementById('otaTotalFreeTxt').textContent = `当前暂存：固件 ${o.fw_staged_mb || '0.0'} MB + 地图/游戏 ${o.maps_staged_mb || '0.0'} MB`;
+  document.getElementById('modalMapsMb').textContent = (o.maps_staged_mb || '0.0') + ' MB';
+
+  const cleanBlocked = !isP || !!o.flashing_busy;
+  document.getElementById('btnCleanOta').disabled = cleanBlocked;
+  document.getElementById('otaCleanCard').classList.toggle('locked', cleanBlocked);
+  document.getElementById('otaCleanLockPill').textContent = o.flashing_busy ? '🔒 刷写中严禁清理' : (isP ? '🅿️ P 档 · 安全就绪' : '🔒 仅限驻车 P 档');
+
+  document.getElementById('navOtaDot').className = 'dot ' + (o.flashing_busy ? 'red' : (o.block_enabled ? 'amber' : ''));
+  document.getElementById('navOtaSub').textContent = o.block_enabled
+    ? ('已禁拉取 · 暂存 ' + (o.fw_staged_mb || '0.0') + 'M')
+    : ('原厂默认 · 暂存 ' + (o.fw_staged_mb || '0.0') + 'M');
+
+  // Persistence toggle UI
+  const pmOn = d.persist_modes !== false;
+  document.getElementById('swPersistModes').className = 't-sw' + (pmOn ? ' on-green' : '');
+  const hp = document.getElementById('hdrPersistPill');
+  hp.className = 'pill ' + (pmOn ? 'pill-green' : '');
+  hp.textContent = pmOn ? '💾 开关持久化已开' : '💾 仅基础项持久化';
+
+  // Modes Tab
+  const m = d.modes;
+  ['off', 'std', 'plus'].forEach(lv => {
+    const b = document.getElementById('svc-' + lv);
+    b.className = 'seg-btn' + (m.service_level === lv ? (lv === 'off' ? ' active' : ' active-amber') : '');
+  });
+  const svcp = document.getElementById('svcPill');
+  svcp.className = 'pill ' + (m.service_level === 'off' ? '' : 'pill-amber');
+  svcp.textContent = m.service_level === 'plus' ? 'Service Plus 运行中' : (m.service_level === 'std' ? '标准服务模式中' : '未开启');
+
+  document.getElementById('swDev').className = 't-sw' + (m.developer_mode ? ' on' : '');
+  document.getElementById('chipDbg').className = 'chip' + (m.debug_tools_menu ? ' on' : '');
+  document.getElementById('chipDas').className = 'chip' + (m.das_debug ? ' on' : '');
+  document.getElementById('chipChr').className = 'chip' + (m.chromium_logs ? ' on' : '');
+
+  const fsw = document.getElementById('swFactory');
+  fsw.className = 't-sw' + (m.factory_mode ? ' on-red' : '');
+  fsw.disabled = !isP && !m.factory_mode;
+  document.getElementById('factoryCard').classList.toggle('locked', !isP && !m.factory_mode);
+  document.getElementById('factoryLockPill').textContent = isP ? '🅿️ 仅限驻车 P 档' : '🔒 行驶中已锁定';
+
+  const setSc = (id, on) => {
+    const el = document.getElementById(id);
+    el.classList.toggle('on', !!on);
+    const pl = el.querySelector('.pill');
+    pl.textContent = on ? '已开启' : '关闭';
+    pl.className = 'pill ' + (on ? 'pill-green' : '');
+  };
+  setSc('sc-showroom', m.showroom_mode);
+  setSc('sc-clean', m.screen_cleaning);
+  setSc('sc-pass', m.passenger_arcade);
+  setSc('sc-007', m.mode_007);
+
+  // Nav Modes Badge
+  const actModes = [];
+  if (m.service_level === 'std') actModes.push('服务');
+  if (m.service_level === 'plus') actModes.push('Service+');
+  if (m.developer_mode) actModes.push('开发者');
+  if (m.factory_mode) actModes.push('工厂模式');
+  document.getElementById('navModeSub').textContent = actModes.length ? ('开启：' + actModes.join('+')) : '当前：原厂默认';
+  document.getElementById('navModeDot').className = 'dot ' + (m.factory_mode ? 'red' : (actModes.length ? 'amber' : ''));
+
+  // Maint P-gear interlock
+  document.getElementById('btnReloadUi').disabled = !isP;
+  document.getElementById('btnRebootCid').disabled = !isP;
+  document.getElementById('reloadCard').classList.toggle('locked', !isP);
+  document.getElementById('rebootCard').classList.toggle('locked', !isP);
+
+  // HW Strip
+  document.getElementById('hwCpu').textContent = (d.hw.cpu_pct || 0) + '%';
+  document.getElementById('hwTemp').textContent = d.hw.temp || '--';
+  document.getElementById('hwMem').textContent = `${d.hw.mem_used_gb}/${d.hw.mem_total_gb}G`;
+  document.getElementById('hwOpt').textContent = `${d.hw.opt_free_gb} GB`;
+  document.getElementById('hwLv').textContent = d.hw.lv_voltage || '--';
+}
+
+async function refresh() {
+  const r = await runHelper('status');
+  if (r && r.ok) render(r);
+}
+
+async function doAction(cmd) {
+  const r = await runHelper(cmd);
+  if (r && r.ok) {
+    render(r);
+    if (r.message) showToast(r.message);
+  } else {
+    showToast((r && r.message) || '操作失败');
+  }
+}
+
+async function doSimple(cmd) {
+  showToast('正在执行...');
+  const r = await runHelper(cmd);
+  showToast((r && r.message) || (r && r.ok ? '执行成功' : '执行失败'));
+}
+
+function toggleFw() { doAction('set-fw ' + (cur.ssh.fw_enabled ? 'off' : 'on')); }
+function toggleMotion() { doAction('set-motion ' + (cur.ssh.motion_ssh ? 'off' : 'on')); }
+function toggleTempPwd() { doAction('set-temp-pwd ' + (cur.ssh.temp_pwd_enabled ? 'off' : 'on')); }
+function toggleOtaBlock() { doAction('set-ota-block ' + (cur.ota && cur.ota.block_enabled ? 'off' : 'on')); }
+function toggleOtaMaps() { doAction('set-ota-block-maps ' + (cur.ota && cur.ota.block_maps ? 'off' : 'on')); }
+function toggleOtaAutoClean() { doAction('set-ota-auto-clean ' + (cur.ota && cur.ota.auto_clean ? 'off' : 'on')); }
+function togglePersistModes() { doAction('set-persist-modes ' + (cur.persist_modes === false ? 'on' : 'off')); }
+function openOtaCleanModal() {
+  if (cur.gear !== 'P') return showToast('安全联锁：仅允许在驻车 P 档清理已下载的 OTA 包！');
+  if (cur.ota && cur.ota.flashing_busy) return showToast('安全拦截：检测到固件正在刷写中，严禁清理！');
+  document.getElementById('chkCleanMaps').checked = false;
+  openModal('otaCleanModal');
+}
+function confirmCleanOta() {
+  const incMaps = document.getElementById('chkCleanMaps').checked;
+  closeModal('otaCleanModal');
+  doAction('clean-ota ' + (incMaps ? 'all' : 'firmware'));
+}
+function toggleFlag(k, val) { doAction(`set-flag ${k}=${val ? 'true' : 'false'}`); }
+
+function requestFactoryToggle() {
+  if (cur.modes.factory_mode) {
+    setFactoryMode(false);
+    return;
+  }
+  if (cur.gear !== 'P') {
+    showToast('安全联锁：仅允许在驻车 P 档开启工厂模式！');
+    return;
+  }
+  openModal('factoryModal');
+}
+
+function setFactoryMode(on) { doAction('set-factory-mode ' + (on ? 'on' : 'off')); }
+function doPanicReset() { doAction('panic-reset'); }
+
+function openAddKeyModal() {
+  document.getElementById('keyPasteInput').value = '';
+  openModal('addKeyModal');
+}
+
+async function submitNewKey() {
+  const val = document.getElementById('keyPasteInput').value.trim();
+  if (!val) return showToast('请输入公钥内容');
+  closeModal('addKeyModal');
+  await doAction('add-key-b64 ' + toB64(val));
+}
+
+async function sendPopupTest() {
+  const msg = document.getElementById('popupInput').value.trim();
+  if (!msg) return showToast('请输入弹窗内容');
+  await doSimple('popup-b64 ' + toB64(msg));
+}
+
+function setDvCat(cat) {
+  dvCat = cat;
+  ['star', 'all', 'BMS', 'GUI', 'VAPI', 'HVAC', 'DAS'].forEach(c => {
+    document.getElementById('dvc-' + c).classList.toggle('on', c === cat);
+  });
+  loadDvTable();
+}
+
+function debouncedDvQuery() {
+  clearTimeout(dvTimer);
+  dvTimer = setTimeout(loadDvTable, 260);
+}
+
+async function loadDvTable() {
+  const q = (document.getElementById('dvSearch').value || '').trim();
+  const payload = { q, cat: dvCat === 'star' ? 'all' : dvCat, star: dvCat === 'star' };
+  const r = await runHelper('dv-query-b64 ' + toB64(payload));
+  const body = document.getElementById('dvBody');
+  if (!r || !r.ok) {
+    body.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--red-t);padding:18px;">${esc((r && r.message) || '查询失败')}</td></tr>`;
+    return;
+  }
+  document.getElementById('navDvSub').textContent = `匹配 ${r.total || 0} 项信号`;
+  const items = r.items || [];
+  if (!items.length) {
+    body.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:20px;">未匹配到对应信号</td></tr>';
+    return;
+  }
+  body.innerHTML = items.map(it => `
+    <tr>
+      <td><button class="star-btn ${it.star ? 'on' : ''}" onclick="toggleDvStar('${esc(it.k)}')">${it.star ? '★' : '☆'}</button></td>
+      <td class="mono" style="font-weight:700;">${esc(it.k)}</td>
+      <td class="mono" style="color:${it.v === 'true' ? 'var(--green-t)' : 'var(--text)'};word-break:break-all;">${esc(it.v)}</td>
+      <td style="text-align:right;">
+        ${it.ro
+          ? '<span class="pill" style="padding:2px 8px;">🔒 只读保护</span>'
+          : `<button class="btn btn-sm" onclick="openDvEdit('${esc(it.k)}','${esc(it.v)}')">改值</button>`}
+      </td>
+    </tr>
+  `).join('');
+}
+
+async function toggleDvStar(k) {
+  await runHelper('dv-star-b64 ' + toB64({ k }));
+  loadDvTable();
+}
+
+function openDvEdit(k, v) {
+  dvEditTarget = k;
+  document.getElementById('dvEditKey').textContent = k;
+  document.getElementById('dvEditVal').value = v;
+  openModal('dvEditModal');
+}
+
+async function submitDvEdit() {
+  const v = document.getElementById('dvEditVal').value.trim();
+  closeModal('dvEditModal');
+  const r = await runHelper('dv-set-b64 ' + toB64({ k: dvEditTarget, v }));
+  showToast((r && r.message) || '写入完成');
+  loadDvTable();
+  refresh();
+}
+
+// Theme & Vehicle WS sync
+async function syncTheme() {
+  try {
+    if (window.TeslaAppStoreBridge && window.TeslaAppStoreBridge.getTheme) {
+      const r = await window.TeslaAppStoreBridge.getTheme();
+      const eff = r && r.ui_theme && r.ui_theme.effective;
+      if (eff) document.body.classList.toggle('day-mode', eff === 'day');
+    }
+  } catch (e) {}
+}
+
+try {
+  const ws = new WebSocket('ws://localhost:9010');
+  ws.onopen = () => ws.send(JSON.stringify({ method: 'AppFinishedLoading', params: {} }));
+  ws.onmessage = ev => {
+    try {
+      const m = JSON.parse(ev.data);
+      if (m.method === 'DayModeChanged' && m.params) {
+        document.body.classList.toggle('day-mode', m.params.mode === 'day');
+      } else if (m.method === 'VehicleShiftStateChanged') {
+        refresh();
+      }
+    } catch (e) {}
+  };
+} catch (e) {}
+
+syncTheme();
+refresh();
+setInterval(() => {
+  if (!document.hidden) {
+    refresh();
+    syncTheme();
+  }
+}, 5000);
+</script>
+</body>
+</html>

@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Tailscale 异地组网 v1.0</title>
+<script src="./appstore-bridge.js"></script>
+<script src="./qrcode.js"></script>
+<style>
+  :root {
+    --bg:#070b14; --card:rgba(15,23,42,0.88); --sub:rgba(30,41,59,0.72);
+    --bd:rgba(255,255,255,0.12); --txt:#f1f5f9; --mut:#94a3b8;
+    --acc:#4f46e5; --green:#10b981; --amber:#f59e0b; --red:#ef4444; --blue:#3b82f6;
+  }
+  body.day {
+    --bg:#eef2f7; --card:#ffffff; --sub:#f1f5f9;
+    --bd:rgba(15,23,42,0.11); --txt:#0f172a; --mut:#475569;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body {
+    margin:0; padding:16px 20px 28px; background:var(--bg); color:var(--txt);
+    font-family:"Noto Sans CJK SC","PingFang SC",-apple-system,sans-serif; user-select:none;
+  }
+  .head { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
+  .badge { padding:6px 14px; border-radius:999px; font-size:12px; font-weight:800; letter-spacing:0.3px; }
+  .b-on { background:rgba(16,185,129,0.18); border:1px solid rgba(52,211,153,0.5); color:#34d399; }
+  .b-warn { background:rgba(245,158,11,0.18); border:1px solid rgba(251,191,36,0.55); color:#fbbf24; }
+  .b-err { background:rgba(239,68,68,0.18); border:1px solid rgba(248,113,113,0.55); color:#f87171; }
+  .b-off { background:rgba(148,163,184,0.18); border:1px solid rgba(148,163,184,0.4); color:#cbd5e1; }
+  body.day .b-on { color:#047857; } body.day .b-warn { color:#b45309; } body.day .b-err { color:#b91c1c; } body.day .b-off { color:#475569; }
+
+  .grid { display:grid; grid-template-columns:1.12fr 0.88fr; gap:16px; align-items:start; }
+  @media (max-width:900px){ .grid{grid-template-columns:1fr;} }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:20px; padding:16px 18px; }
+  .card h2 { margin:0 0 8px; font-size:15px; font-weight:800; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .mono { font-family:ui-monospace,Menlo,Consolas,monospace; }
+  .row { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center; }
+  input {
+    flex:1; min-width:150px; padding:10px 12px; border-radius:11px;
+    border:1px solid var(--bd); background:var(--sub); color:inherit; font-size:13px;
+    user-select:text; -webkit-user-select:text;
+  }
+  input:focus { outline:2px solid rgba(99,102,241,0.55); border-color:#6366f1; }
+  .btn {
+    padding:9px 14px; border-radius:11px; border:1px solid transparent; font-size:13px;
+    font-weight:700; cursor:pointer; color:#fff; background:linear-gradient(135deg,#4f46e5,#0ea5e9);
+  }
+  .btn:active { transform:scale(0.96); }
+  .btn-green { background:linear-gradient(135deg,#10b981,#059669); }
+  .btn-blue { background:linear-gradient(135deg,#3b82f6,#2563eb); }
+  .btn-red { background:linear-gradient(135deg,#ef4444,#dc2626); }
+  .btn-sub { background:var(--sub); color:var(--txt); border-color:var(--bd); }
+  .btn-sm { padding:6px 10px; font-size:12px; border-radius:9px; }
+  .stat { font-size:26px; font-weight:900; margin:4px 0; letter-spacing:0.4px; }
+  .hint { font-size:12px; color:var(--mut); line-height:1.5; }
+
+  .qr-box {
+    margin-top:12px; padding:14px; border-radius:16px;
+    background:rgba(79,70,229,0.14); border:1px solid rgba(129,140,248,0.45);
+    display:none; gap:16px; align-items:center; flex-wrap:wrap;
+  }
+  .qr-box.show { display:flex; }
+  .qr-svg-wrap {
+    background:#ffffff; padding:10px; border-radius:14px; line-height:0;
+    box-shadow:0 6px 20px rgba(0,0,0,0.28); flex-shrink:0;
+  }
+  .qr-svg-wrap svg { width:168px; height:168px; display:block; }
+  .qr-url {
+    font-size:11px; word-break:break-all; padding:6px 8px; border-radius:8px;
+    background:var(--sub); border:1px solid var(--bd); margin-top:6px; user-select:text;
+  }
+
+  .peer-list { display:flex; flex-direction:column; gap:7px; margin-top:10px; max-height:220px; overflow-y:auto; }
+  .peer-item {
+    display:flex; justify-content:space-between; align-items:center; gap:8px;
+    padding:8px 11px; border-radius:11px; background:var(--sub); border:1px solid var(--bd); font-size:12px;
+  }
+  .pdot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; }
+
+  .opt-group { margin-top:12px; }
+  .opt-lbl { font-size:12px; font-weight:700; color:var(--mut); margin-bottom:6px; }
+  .pill-row { display:flex; gap:6px; flex-wrap:wrap; }
+  .opt-pill {
+    padding:7px 11px; border-radius:10px; border:1px solid var(--bd); background:var(--sub);
+    color:var(--txt); font-size:12px; font-weight:700; cursor:pointer;
+  }
+  .opt-pill.sel { background:rgba(99,102,241,0.22); border-color:#818cf8; color:#a5b4fc; }
+  body.day .opt-pill.sel { color:#4338ca; background:rgba(99,102,241,0.14); }
+  .swatch { width:26px; height:26px; border-radius:50%; border:2px solid transparent; cursor:pointer; }
+  .swatch.sel { border-color:#fff; box-shadow:0 0 0 2px #6366f1; }
+  .toast { margin-top:8px; font-size:12px; color:#38bdf8; min-height:18px; font-weight:700; }
+  body.day .toast { color:#0284c7; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <h1 style="margin:0;font-size:20px;">Tailscale 异地组网 <span class="mono" style="font-size:13px;color:var(--mut);">v1.0</span></h1>
+      <div class="hint" id="engineDesc">正在检测内置纯静态 tailscaled 原生引擎...</div>
+    </div>
+    <span class="badge b-off" id="stBadge">读取中...</span>
+  </div>
+
+  <div class="grid">
+    <!-- Left Column: Real IP + QR Scan Login + Online Peers -->
+    <div style="display:flex;flex-direction:column;gap:14px;">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+          <div>
+            <div class="hint">Tailscale 虚拟内网 IPv4（WireGuard）</div>
+            <div class="stat mono" id="ipVal">--</div>
+            <div class="hint mono" id="dnsVal"></div>
+          </div>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;">
+            <button class="btn btn-green btn-sm" id="toggleBtn" onclick="doToggle()">启动组网</button>
+            <button class="btn btn-red btn-sm" onclick="doRelogin()">换号重登</button>
+            <button class="btn btn-sub btn-sm" id="tbBtn" onclick="toggleTopbar()">顶栏：开</button>
+          </div>
+        </div>
+
+        <div class="qr-box" id="qrBox">
+          <div class="qr-svg-wrap" id="qrSvg"></div>
+          <div style="flex:1;min-width:200px;">
+            <div style="font-size:15px;font-weight:800;">手机扫码 3 秒完成授权登录</div>
+            <div class="hint" style="margin-top:4px;">请使用手机相机或微信扫描左侧二维码，在浏览器确认接入该车辆后，车屏将自动切换为在线并分配 <span class="mono">100.x.y.z</span> 虚拟 IP。</div>
+            <div class="qr-url mono" id="qrUrlText"></div>
+          </div>
+        </div>
+
+        <div class="pill-row" id="diagRow" style="margin-top:12px;"></div>
+        <div class="hint" id="statusMsg" style="margin-top:8px;">正在同步状态...</div>
+        <div class="hint mono" id="sshCmdHint" style="margin-top:6px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>同账号在线设备（Peers）</span>
+          <span class="hint mono" id="peerCountVal">0 台</span>
+        </h2>
+        <div class="peer-list" id="peerList">
+          <div class="hint">上线后将自动列出您 Tailnet / Headscale 网络中的电脑、手机与 NAS 设备。</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Headscale / AuthKey / Feature Controls + Top-Bar Capsule Style Studio -->
+    <div style="display:flex;flex-direction:column;gap:14px;">
+      <div class="card">
+        <h2>控制端与高级组网参数（支持自建 Headscale）</h2>
+        <div class="hint">控制服务器留空即连接官方 Tailscale；填写自建 Headscale URL（如 <span class="mono">https://hs.example.com</span>）即可直连私有控制端。</div>
+        <div class="opt-group">
+          <div class="opt-lbl">车辆节点名称（--hostname）</div>
+          <div class="row" style="margin-top:0;">
+            <input id="hostIn" class="mono" maxlength="32" placeholder="tesla-car" onfocus="editingCfg=true" oninput="editingCfg=true">
+          </div>
+        </div>
+        <div class="opt-group">
+          <div class="opt-lbl">自定义控制端 URL（--login-server，留空用官方）</div>
+          <div class="row" style="margin-top:0;">
+            <input id="srvIn" class="mono" maxlength="160" placeholder="留空=官方 Tailscale / 填写 Headscale 地址" onfocus="editingCfg=true" oninput="editingCfg=true">
+          </div>
+        </div>
+        <div class="opt-group">
+          <div class="opt-lbl">免扫码 Auth Key（可选，一次性使用不落盘明文）</div>
+          <div class="row" style="margin-top:0;">
+            <input id="keyIn" class="mono" type="password" maxlength="128" placeholder="tskey-auth-..." onfocus="editingCfg=true" oninput="editingCfg=true">
+          </div>
+        </div>
+        <div class="opt-group">
+          <div class="opt-lbl">功能开关</div>
+          <div class="pill-row" id="featRow"></div>
+        </div>
+        <div class="row">
+          <button class="btn btn-blue" onclick="applyConfigAndUp()">保存并启动 / 应用重连</button>
+          <button class="btn btn-sub btn-sm" onclick="resetOfficialServer()">恢复官方控制端</button>
+        </div>
+        <div class="toast" id="msgBox"></div>
+      </div>
+
+      <div class="card">
+        <h2>顶栏状态胶囊 · 样式工作台</h2>
+        <div class="opt-group" style="margin-top:6px;">
+          <div class="opt-lbl">视觉主题皮肤</div>
+          <div class="pill-row" id="themeRow"></div>
+        </div>
+        <div class="opt-group">
+          <div class="opt-lbl">显示内容模式</div>
+          <div class="pill-row" id="modeRow"></div>
+        </div>
+        <div class="opt-group">
+          <div class="opt-lbl">自定义顶栏前缀文字</div>
+          <div class="pill-row" id="lblPresetRow" style="margin-bottom:8px;"></div>
+          <div class="row" style="margin-top:0;">
+            <input id="lblIn" maxlength="14" placeholder="如 TS / 组网 / Headscale" onfocus="editingLabel=true" onblur="setTimeout(()=>{editingLabel=false;},300)">
+            <button class="btn btn-blue btn-sm" onclick="applyCustomLabel()">应用前缀</button>
+          </div>
+        </div>
+        <div class="opt-group">
+          <div class="opt-lbl">在线指示灯颜色 & 圆角</div>
+          <div class="pill-row" id="dotRow" style="align-items:center;"></div>
+          <div class="pill-row" id="shapeRow" style="margin-top:8px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+let cur = {
+  enabled:false, online:false, show_topbar:true, virtual_ip:'', virtual_ip6:'',
+  dns_name:'', tailnet:'', backend_state:'Stopped', auth_url:'',
+  ts_version:'', tun_mode:'kernel-tun', hostname:'tesla-car', login_server:'',
+  enable_ssh:true, accept_routes:true, accept_dns:false,
+  peers:[], style:{}, tun_available:false, tailscale_bin_found:false
+};
+let draftFeats = { enable_ssh:true, accept_routes:true, accept_dns:false };
+let editingCfg = false;
+let editingLabel = false;
+let busyAction = false;
+let lastQrUrl = '';
+
+function toB64(obj) {
+  const bytes = new TextEncoder().encode(JSON.stringify(obj));
+  let bin = '';
+  bytes.forEach(b => bin += String.fromCharCode(b));
+  return btoa(bin);
+}
+
+async function runHelper(argStr) {
+  const res = await window.TeslaAppStoreBridge.execHost(null, argStr);
+  if (res && res.stdout) {
+    try { return JSON.parse(res.stdout); } catch (e) {}
+  }
+  return { ok:false, message:(res && res.stdout) || (res && res.message) || '宿主机命令执行失败' };
+}
+
+function renderQr(url) {
+  const box = document.getElementById('qrBox');
+  if (!url) {
+    box.classList.remove('show');
+    lastQrUrl = '';
+    return;
+  }
+  box.classList.add('show');
+  document.getElementById('qrUrlText').textContent = url;
+  if (url !== lastQrUrl && typeof window.qrcode === 'function') {
+    try {
+      const qr = window.qrcode(0, 'M');
+      qr.addData(url);
+      qr.make();
+      document.getElementById('qrSvg').innerHTML = qr.createSvgTag(4, 2);
+      lastQrUrl = url;
+    } catch (e) {
+      document.getElementById('qrSvg').textContent = 'QR 生成失败';
+    }
+  }
+}
+
+function renderFeatPills() {
+  const items = [
+    ['enable_ssh', 'Tailscale SSH (--ssh)'],
+    ['accept_routes', '接收子网路由 (--accept-routes)'],
+    ['accept_dns', '接管 MagicDNS（默认关·护原车DNS）']
+  ];
+  document.getElementById('featRow').innerHTML = items.map(([k, lbl]) =>
+    `<button class="opt-pill ${draftFeats[k] ? 'sel' : ''}" onclick="toggleFeat('${k}')">${draftFeats[k] ? '✓ ' : ''}${lbl}</button>`
+  ).join('');
+}
+
+function toggleFeat(k) {
+  editingCfg = true;
+  draftFeats[k] = !draftFeats[k];
+  renderFeatPills();
+}
+
+function renderStyleStudio(st) {
+  const s = Object.assign({
+    label:'TS', theme:'auto', display_mode:'full', dot:'blue', radius:16, show_dot:true, anchor:'auto_left'
+  }, st || {});
+  const themes = [
+    ['auto','原车自适应'], ['frameless','原生无边框'], ['dark_glass','暗黑曜石'],
+    ['light_glass','纯白高亮'], ['cyber_tint','翡翠着色']
+  ];
+  document.getElementById('themeRow').innerHTML = themes.map(([k,n]) =>
+    `<button class="opt-pill ${s.theme===k?'sel':''}" onclick="applyStyle({theme:'${k}'})">${n}</button>`
+  ).join('');
+
+  const modes = [
+    ['full','完整 (前缀+IP)'], ['ip_only','仅显示 IP'], ['compact','极简短标'], ['dot_only','纯圆点']
+  ];
+  document.getElementById('modeRow').innerHTML = modes.map(([k,n]) =>
+    `<button class="opt-pill ${s.display_mode===k?'sel':''}" onclick="applyStyle({display_mode:'${k}'})">${n}</button>`
+  ).join('');
+
+  const lbls = ['TS','组网','Headscale','VPN','内网'];
+  document.getElementById('lblPresetRow').innerHTML = lbls.map(l =>
+    `<button class="opt-pill ${s.label===l?'sel':''}" onclick="document.getElementById('lblIn').value='${l}';applyStyle({label:'${l}'})">${l}</button>`
+  ).join('');
+  if (!editingLabel && document.activeElement !== document.getElementById('lblIn')) {
+    document.getElementById('lblIn').value = s.label || 'TS';
+  }
+
+  const dots = [
+    ['blue','#3b82f6'], ['green','#10b981'], ['cyan','#06b6d4'],
+    ['purple','#8b5cf6'], ['amber','#f59e0b'], ['red','#ef4444']
+  ];
+  document.getElementById('dotRow').innerHTML = dots.map(([k,hex]) =>
+    `<button class="swatch ${s.dot===k?'sel':''}" style="background:${hex}" title="${k}" onclick="applyStyle({dot:'${k}',show_dot:true})"></button>`
+  ).join('') + `<button class="opt-pill ${s.show_dot===false?'sel':''}" onclick="applyStyle({show_dot:${s.show_dot===false?'true':'false'}})">${s.show_dot===false?'已隐藏圆点':'隐藏圆点'}</button>`;
+
+  document.getElementById('shapeRow').innerHTML = `
+    <button class="opt-pill ${s.radius>=14?'sel':''}" onclick="applyStyle({radius:16})">全圆角</button>
+    <button class="opt-pill ${s.radius<14 && s.radius>=6?'sel':''}" onclick="applyStyle({radius:8})">微圆角</button>
+    <button class="opt-pill ${s.radius<6?'sel':''}" onclick="applyStyle({radius:3})">硬朗角</button>
+  `;
+}
+
+function render(d) {
+  if (!d || !d.ok) return;
+  cur = d;
+
+  const badge = document.getElementById('stBadge');
+  let bCls = 'b-off', bTxt = d.status_label || '已暂停';
+  if (d.enabled) {
+    if (d.online && d.virtual_ip) { bCls = 'b-on'; bTxt = '已组网在线 ONLINE'; }
+    else if (d.backend_state === 'NeedsLogin') { bCls = 'b-warn'; bTxt = '待扫码授权登录'; }
+    else if (d.backend_state === 'EXEC_BLOCKED') { bCls = 'b-err'; bTxt = '内核拦截执行'; }
+    else { bCls = 'b-warn'; bTxt = d.status_label || '连接中...'; }
+  }
+  badge.className = 'badge ' + bCls;
+  badge.textContent = bTxt;
+
+  document.getElementById('ipVal').textContent = (d.enabled && d.virtual_ip)
+    ? d.virtual_ip
+    : (d.enabled ? (d.backend_state === 'NeedsLogin' ? '请扫描下方二维码登录' : '连接控制端中...') : '— (未连接)');
+
+  document.getElementById('dnsVal').textContent = (d.dns_name || d.tailnet)
+    ? `${d.dns_name || ''}${d.tailnet ? '  ·  ' + d.tailnet : ''}`
+    : '';
+
+  document.getElementById('engineDesc').textContent = d.tailscale_bin_found
+    ? `原生引擎：内置官方二合一纯静态 tailscaled ${d.ts_version || '1.82.5'} (${d.tun_mode === 'kernel-tun' ? '/dev/net/tun tailscale0' : 'userspace-tun'})`
+    : '内置官方 tailscaled 二进制被内核 XPin 拦截（请先在车机开发终端确认权限）';
+
+  const diagItems = [
+    ['引擎', d.tailscale_bin_found ? ('tailscaled ' + (d.ts_version || '1.82.5')) : '内核拦截', d.tailscale_bin_found],
+    ['网卡模式', d.tun_mode === 'kernel-tun' ? '内核 /dev/net/tun' : '用户态 userspace-tun', d.tailscale_bin_found],
+    ['状态', d.backend_state || 'Stopped', d.backend_state === 'Running'],
+    ['控制端', d.login_server ? '自建 Headscale' : '官方 Tailscale', true]
+  ];
+  document.getElementById('diagRow').innerHTML = diagItems.map(([k,v,ok]) =>
+    `<span class="opt-pill ${ok?'sel':''}" style="cursor:default;">${k}：${v}</span>`
+  ).join('');
+
+  document.getElementById('statusMsg').textContent = d.message || '';
+  document.getElementById('sshCmdHint').textContent = (d.online && d.virtual_ip)
+    ? `远程连入：ssh root@${d.virtual_ip}  ${d.enable_ssh ? '(已开启 Tailscale SSH 免密直连)' : ''}`
+    : '';
+
+  renderQr(d.enabled && (d.backend_state === 'NeedsLogin' || d.auth_url) ? d.auth_url : '');
+
+  document.getElementById('toggleBtn').textContent = d.enabled ? '暂停组网' : '启动组网';
+  document.getElementById('tbBtn').textContent = d.show_topbar ? '顶栏：已开启' : '顶栏：已隐藏';
+
+  const peers = Array.isArray(d.peers) ? d.peers : [];
+  const onCnt = peers.filter(p => p.online).length;
+  document.getElementById('peerCountVal').textContent = `${onCnt} 在线 / ${peers.length} 总计`;
+  document.getElementById('peerList').innerHTML = peers.length ? peers.map(p => `
+    <div class="peer-item">
+      <div>
+        <span class="pdot" style="background:${p.online ? '#10b981' : '#64748b'}"></span>
+        <b>${p.hostname || 'unknown'}</b>
+        <span class="hint" style="margin-left:6px;">${p.os || ''}</span>
+      </div>
+      <div class="mono" style="font-size:12px;">${p.ip || '--'} <span class="hint">${p.relay ? '(' + p.relay + ')' : ''}</span></div>
+    </div>
+  `).join('') : '<div class="hint">暂无同网节点，扫码登录成功后将自动显示。</div>';
+
+  if (!editingCfg) {
+    if (document.activeElement !== document.getElementById('hostIn')) document.getElementById('hostIn').value = d.hostname || 'tesla-car';
+    if (document.activeElement !== document.getElementById('srvIn')) document.getElementById('srvIn').value = d.login_server || '';
+    draftFeats = { enable_ssh: d.enable_ssh !== false, accept_routes: d.accept_routes !== false, accept_dns: d.accept_dns === true };
+    renderFeatPills();
+  }
+  renderStyleStudio(d.style);
+}
+
+async function applyStyle(patch) {
+  const r = await runHelper('style-b64 ' + toB64(patch));
+  if (r.ok) { render(r); document.getElementById('msgBox').textContent = '顶栏胶囊样式已实时同步'; }
+}
+function applyCustomLabel() {
+  const v = document.getElementById('lblIn').value.trim();
+  if (!v) return;
+  editingLabel = false;
+  applyStyle({ label: v });
+}
+async function refresh() {
+  if (busyAction) return;
+  render(await runHelper('status'));
+}
+async function doToggle() {
+  busyAction = true;
+  document.getElementById('msgBox').textContent = cur.enabled ? '正在停止 Tailscale...' : '正在启动 Tailscale 并拉取授权状态...';
+  const r = await runHelper('toggle');
+  busyAction = false;
+  if (r.ok) { render(r); document.getElementById('msgBox').textContent = r.message || '状态已更新'; }
+}
+async function doRelogin() {
+  busyAction = true;
+  document.getElementById('msgBox').textContent = '正在注销旧会话并生成新扫码二维码...';
+  const r = await runHelper('relogin');
+  busyAction = false;
+  if (r.ok) { render(r); document.getElementById('msgBox').textContent = r.message || '请扫描新二维码登录'; }
+}
+async function toggleTopbar() {
+  render(await runHelper('topbar ' + (cur.show_topbar ? 'off' : 'on')));
+}
+function resetOfficialServer() {
+  editingCfg = true;
+  document.getElementById('srvIn').value = '';
+  document.getElementById('msgBox').textContent = '已清空自定义控制端，点击「保存并启动」即可切回官方 Tailscale';
+}
+async function applyConfigAndUp() {
+  const hostname = document.getElementById('hostIn').value.trim().replace(/[^A-Za-z0-9-]/g, '') || 'tesla-car';
+  const login_server = document.getElementById('srvIn').value.trim();
+  const auth_key = document.getElementById('keyIn').value.trim();
+  if (login_server && !/^https?:\/\//.test(login_server)) {
+    document.getElementById('msgBox').textContent = '自定义 Headscale 地址必须以 https:// 或 http:// 开头';
+    return;
+  }
+  editingCfg = false;
+  busyAction = true;
+  document.getElementById('msgBox').textContent = '正在应用配置并启动 Tailscale...';
+  const payload = {
+    hostname,
+    login_server,
+    auth_key,
+    enable_ssh: draftFeats.enable_ssh,
+    accept_routes: draftFeats.accept_routes,
+    accept_dns: draftFeats.accept_dns
+  };
+  const r = await runHelper('up-b64 ' + toB64(payload));
+  busyAction = false;
+  document.getElementById('keyIn').value = '';
+  if (r.ok) { render(r); document.getElementById('msgBox').textContent = r.message || '配置已生效'; }
+  else { document.getElementById('msgBox').textContent = r.message || '应用配置失败'; }
+}
+
+try {
+  const ws = new WebSocket('ws://localhost:9010');
+  ws.onopen = () => ws.send(JSON.stringify({ method:'AppFinishedLoading', params:{} }));
+  ws.onmessage = ev => {
+    try { const m = JSON.parse(ev.data); if (m.method === 'DayModeChanged' && m.params) document.body.classList.toggle('day', m.params.mode === 'day'); } catch(e){}
+  };
+} catch (e) {}
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

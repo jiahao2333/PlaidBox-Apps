@@ -1,0 +1,59 @@
+{
+  "schema": "tesla-tpkg/v2",
+  "app_id": "carplay.native",
+  "name": "PlaidBox 原生 CarPlay",
+  "launcher_title_ascii": "CarPlay",
+  "summary": "纯软件离线 MFi 零盒子 Apple CarPlay：支持车机自建 5GHz 专属热点（ve-cp0 双频并发 + 无网关 DHCP 保留手机 5G 上网，手机无需开热点）+ 原车蓝牙零外设无线 CarPlay + 手套箱 USB 即插即用、1920×1200 16:10 60fps 满屏与原车音响直出。",
+  "category": "tools",
+  "type": "webapp",
+  "surfaces": [
+    "dock",
+    "statusbar",
+    "switch"
+  ],
+  "switch_meta": {
+    "title": "PlaidBox 原生 CarPlay 引擎",
+    "subtitle_on": "纯软件离线 MFi 有线/无线 CarPlay 引擎运行中 (:49530)",
+    "subtitle_off": "CarPlay 后台引擎已暂停（0 占用）",
+    "default_enabled": true
+  },
+  "version": "1.0.13",
+  "glyph": "CP",
+  "color": "linear-gradient(135deg,#10b981,#059669)",
+  "permission_level": "L4",
+  "permissions": [
+    "net.internet",
+    "vehicle.bridge_9010",
+    "fs.usb_media",
+    "fs.persistent_rw",
+    "host.root_exec",
+    "host.companion_service",
+    "drive.allow_in_drive"
+  ],
+  "runtime": {
+    "allow_in_drive": true,
+    "network_mode": "internet",
+    "allowed_domains": [],
+    "cgroup_memory_mb": 512
+  },
+  "changelog": "v1.0.13 修复 iOS 26.1 无线/有线 CarPlay 音频设备缺失、车机音响直出及 wlan0 5GHz 并发建热点：① 修复 AirPlay /info 中 audioFormats 与 AudioInput 能力位不一致（补齐 type=100 audioInputFormats 与 CarPlayMediaEngine 麦克风通道），使 iOS 正确注册「CarPlay」音频输出设备并打开 type=103/102/101/100 音频流，彻底解决声音只从手机扬声器播放的问题；② carplay-d 守护进程内置纯 Rust symphonia AAC-LC 实时解码器，直接将 CarPlay 48kHz 立体声音乐解为 16-bit LPCM 推送至车机 Chromium PipeWire (plug:browser) 原车音响与方向盘左滚轮媒控；③ 新增 OpusHead WebCodecs 兼容回退与实时音频状态徽章，同时修复无线投屏期间 USB 轮询覆盖状态栏；④ 修复 wlan0 已占 5GHz Ch149 时 ve-cp0 创建 AP 卡在 managed 的问题（自动对齐 wlan0 Beacon Interval 满足 STA/AP BI must match、移除 ap_scan=2、加 HT20 避让并按候选频点重建干净网卡自动回退 2.4GHz 独立 DBS 射频）。",
+  "compatibility": {
+    "platforms": [
+      "infoz"
+    ],
+    "cpuid_dispatched_elf": true,
+    "fw_min": "2024.14",
+    "fw_max": "",
+    "min_chromium": 115,
+    "vehicles": [
+      "3",
+      "y",
+      "s",
+      "x",
+      "ct"
+    ],
+    "orientations": [
+      "landscape"
+    ]
+  }
+}

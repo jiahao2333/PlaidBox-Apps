@@ -1,0 +1,61 @@
+{
+  "schema": "tesla-tpkg/v2",
+  "app_id": "tailscale.vpn",
+  "name": "Tailscale 异地组网",
+  "launcher_title_ascii": "Tailscale",
+  "summary": "纯原生内置引擎 L4 车载 Tailscale / Headscale 异地组网：内置官方二合一纯静态 tailscaled + tailscale CLI 引擎（零 glibc 依赖、零云端中转），支持车屏扫码 3 秒登录、AuthKey 免扫码接入、自建 Headscale 控制端、Tailscale SSH 与子网路由，并联动顶栏状态胶囊与快捷开关。",
+  "category": "tools",
+  "type": "webapp",
+  "surfaces": [
+    "dock",
+    "statusbar",
+    "switch"
+  ],
+  "switch_meta": {
+    "title": "Tailscale 异地组网",
+    "subtitle_on": "WireGuard 异地组网运行中",
+    "subtitle_off": "已暂停组网",
+    "default_enabled": false
+  },
+  "version": "1.0.1",
+  "glyph": "TS",
+  "color": "linear-gradient(135deg,#4f46e5,#0ea5e9)",
+  "permission_level": "L4",
+  "permissions": [
+    "net.internet",
+    "vehicle.bridge_9010",
+    "vehicle.dv_read",
+    "fs.usb_media",
+    "fs.persistent_rw",
+    "host.root_exec",
+    "host.companion_service",
+    "drive.allow_in_drive"
+  ],
+  "runtime": {
+    "allow_in_drive": true,
+    "network_mode": "internet",
+    "allowed_domains": [],
+    "cgroup_memory_mb": 512
+  },
+  "compatibility": {
+    "platforms": [
+      "infoz",
+      "ice"
+    ],
+    "fw_min": "2024.14",
+    "fw_max": "",
+    "min_chromium": 120,
+    "vehicles": [
+      "3",
+      "y",
+      "s",
+      "x",
+      "ct"
+    ],
+    "orientations": [
+      "landscape"
+    ],
+    "cpuid_dispatched_elf": true
+  },
+  "changelog": "v1.0.1 新增车辆 S3 休眠唤醒自动恢复（自动重建防火墙规则并校验 WireGuard 通道存活），配合 PlaidBox v2.9.3 runit 守护解决休眠与锁车后掉线问题。"
+}

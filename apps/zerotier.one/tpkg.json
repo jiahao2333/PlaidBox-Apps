@@ -1,0 +1,61 @@
+{
+  "schema": "tesla-tpkg/v2",
+  "app_id": "zerotier.one",
+  "name": "ZeroTier 车载异地组网",
+  "launcher_title_ascii": "ZeroTier",
+  "summary": "纯原生内置引擎 L4 车载 ZeroTier 组网：应用包内置官方 zerotier-one 1.16.2 二进制，直接通过本地 /dev/net/tun 创建 zt* 虚拟网卡加入真实 ZeroTier 网络（零云端中转、零假 IP 仿真）；支持彻底退旧网重连、10 位节点 ID 授权引导与顶栏胶囊自定义。",
+  "category": "tools",
+  "type": "webapp",
+  "surfaces": [
+    "dock",
+    "statusbar",
+    "switch"
+  ],
+  "switch_meta": {
+    "title": "ZeroTier 车载异地组网",
+    "subtitle_on": "原生虚拟局域网运行中",
+    "subtitle_off": "已暂停组网",
+    "default_enabled": true
+  },
+  "version": "2.1.2",
+  "glyph": "ZT",
+  "color": "linear-gradient(135deg,#f59e0b,#ea580c)",
+  "permission_level": "L4",
+  "permissions": [
+    "net.internet",
+    "vehicle.bridge_9010",
+    "vehicle.dv_read",
+    "fs.usb_media",
+    "fs.persistent_rw",
+    "host.root_exec",
+    "host.companion_service",
+    "drive.allow_in_drive"
+  ],
+  "runtime": {
+    "allow_in_drive": true,
+    "network_mode": "internet",
+    "allowed_domains": [],
+    "cgroup_memory_mb": 512
+  },
+  "compatibility": {
+    "platforms": [
+      "infoz",
+      "ice"
+    ],
+    "fw_min": "2024.14",
+    "fw_max": "",
+    "min_chromium": 120,
+    "vehicles": [
+      "3",
+      "y",
+      "s",
+      "x",
+      "ct"
+    ],
+    "orientations": [
+      "landscape"
+    ],
+    "cpuid_dispatched_elf": true
+  },
+  "changelog": "v2.1.2 新增车辆 S3 休眠唤醒与 Wi-Fi/4G 路由切换自动感知：休眠唤醒或切换网络出口后立即重建原生 UDP 9993 通道与防火墙规则，配合 PlaidBox v2.9.3 runit 守护彻底解决下车及 S3 唤醒后掉线问题。"
+}

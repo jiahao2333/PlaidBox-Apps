@@ -1,0 +1,137 @@
+#!/bin/bash
+# sys.hud — Headless StatusBar-Only Telemetry Daemon (Zero Dock Icon, Zero HTML!)
+# Reads real /proc/stat (delta CPU %), /proc/meminfo, and /proc/net/dev (RX KB/s)
+set -euo pipefail
+
+# Pure-pipe jq wrapper for Tesla OS AppArmor (`usr.bin.jq` pure-pipe confinement)
+jq() {
+    local args=() files=() filter_seen=0 has_null_in=0
+    while [ $# -gt 0 ]; do
+        if [ "$filter_seen" -eq 0 ]; then
+            case "$1" in
+                --arg|--argjson) args+=("$1" "${2:-}" "${3:-}"); shift 3 || break ;;
+                --indent)        args+=("$1" "${2:-}"); shift 2 || break ;;
+                --null-input)    has_null_in=1; args+=("$1"); shift ;;
+                --) shift; if [ $# -gt 0 ]; then args+=("$1"); filter_seen=1; shift; fi; while [ $# -gt 0 ]; do files+=("$1"); shift; done; break ;;
+                -?*) case "$1" in *n*) has_null_in=1 ;; esac; args+=("$1"); shift ;;
+                *)   args+=("$1"); filter_seen=1; shift ;;
+            esac
+        else
+            files+=("$1"); shift
+        fi
+    done
+    local rc=0
+    if [ "${#files[@]}" -gt 0 ]; then
+        local f
+        for f in "${files[@]}"; do
+            if [ ! -r "$f" ]; then echo "jq: error: Could not open file $f" >&2; return 2; fi
+        done
+        if [ "${#files[@]}" -eq 1 ]; then
+            if /bin/cat -- "${files[0]}" | /usr/bin/jq "${args[@]}" 9>&- | /bin/cat; then rc=0; else rc="${PIPESTATUS[1]:-1}"; [ "$rc" -ne 0 ] || rc=1; fi
+        else
+            if { for f in "${files[@]}"; do /bin/cat -- "$f"; printf '\n'; done; } | /usr/bin/jq "${args[@]}" 9>&- | /bin/cat; then rc=0; else rc="${PIPESTATUS[1]:-1}"; [ "$rc" -ne 0 ] || rc=1; fi
+        fi
+    elif [ "$has_null_in" -eq 1 ]; then
+        if printf '' | /usr/bin/jq "${args[@]}" 9>&- | /bin/cat; then rc=0; else rc="${PIPESTATUS[1]:-1}"; [ "$rc" -ne 0 ] || rc=1; fi
+    else
+        if /bin/cat | /usr/bin/jq "${args[@]}" 9>&- | /bin/cat; then rc=0; else rc="${PIPESTATUS[1]:-1}"; [ "$rc" -ne 0 ] || rc=1; fi
+    fi
+    return "$rc"
+}
+
+DATA_DIR="/opt/games/var/Plugin.sys.hud"
+CFG_FILE="$DATA_DIR/style.json"
+SB_FILE="/run/appstore/statusbar/sys.hud.json"
+mkdir -p "$DATA_DIR" /run/appstore/statusbar
+
+if [ ! -s "$CFG_FILE" ]; then
+    printf '{"theme":"auto","display_mode":"full","label":"CPU","radius":16}\n' > "$CFG_FILE"
+fi
+
+read_cpu() {
+    awk '/^cpu / {idle=$5+$6; total=0; for(i=2;i<=NF;i++) total+=$i; print idle, total; exit}' /proc/stat 2>/dev/null || echo "0 1"
+}
+
+read_rx_bytes() {
+    awk -F'[: ]+' 'NR>2 && $1 !~ /^lo$/ && $2 != "" {sum+=$3} END {printf "%.0f\n", sum+0}' /proc/net/dev 2>/dev/null || echo "0"
+}
+
+read_temp_c() {
+    local f v best=0
+    for f in /sys/class/hwmon/hwmon*/temp1_input /sys/class/thermal/thermal_zone*/temp; do
+        [ -r "$f" ] || continue
+        v="$(cat "$f" 2>/dev/null | tr -dc '0-9' || true)"
+        if [ -n "$v" ] && [ "$v" -gt 1000 ] && [ "$v" -lt 130000 ]; then
+            v=$((v / 1000))
+        fi
+        if [ -n "$v" ] && [ "$v" -ge 15 ] && [ "$v" -le 125 ] && [ "$v" -gt "$best" ]; then
+            best="$v"
+        fi
+    done
+    if [ "$best" -gt 0 ]; then
+        echo "${best}°C"
+    else
+        echo ""
+    fi
+}
+
+read -r prev_idle prev_tot <<< "$(read_cpu)"
+prev_rx="$(read_rx_bytes)"
+
+echo "[sys.hud] Headless statusbar-only telemetry started (pid=$$)"
+
+while true; do
+    sleep 2
+    read -r cur_idle cur_tot <<< "$(read_cpu)"
+    cur_rx="$(read_rx_bytes)"
+
+    di=$((cur_idle - prev_idle))
+    dt=$((cur_tot - prev_tot))
+    [ "$dt" -gt 0 ] || dt=1
+    cpu_pct=$(( (100 * (dt - di)) / dt ))
+    if [ "$cpu_pct" -lt 0 ]; then cpu_pct=0; fi
+    if [ "$cpu_pct" -gt 100 ]; then cpu_pct=100; fi
+
+    drx=$((cur_rx - prev_rx))
+    if [ "$drx" -lt 0 ]; then drx=0; fi
+    kbps=$(( drx / 2048 ))
+    if [ "$kbps" -ge 1024 ]; then
+        spd_txt="$(awk -v k="$kbps" 'BEGIN{printf "%.1fM/s", k/1024.0}')"
+    else
+        spd_txt="${kbps}K/s"
+    fi
+
+    mem_txt="$(awk '/MemTotal:/{t=$2} /MemAvailable:/{a=$2} END{if(t>0) printf "内存 %.1f/%.1fG (%d%%)", (t-a)/1048576.0, t/1048576.0, int(((t-a)*100)/t); else print "内存 --"}' /proc/meminfo 2>/dev/null || echo "内存 --")"
+    mem_pct="$(awk '/MemTotal:/{t=$2} /MemAvailable:/{a=$2} END{if(t>0) printf "%d%%", int(((t-a)*100)/t); else print "--"}' /proc/meminfo 2>/dev/null || echo "--")"
+    temp_txt="$(read_temp_c)"
+
+    prev_idle="$cur_idle"
+    prev_tot="$cur_tot"
+    prev_rx="$cur_rx"
+
+    dot="green"
+    if [ "$cpu_pct" -ge 80 ]; then dot="red"
+    elif [ "$cpu_pct" -ge 50 ]; then dot="amber"
+    fi
+
+    theme="$(jq -r '.theme // "auto"' "$CFG_FILE" 2>/dev/null || echo "auto")"
+    dmode="$(jq -r '.display_mode // "full"' "$CFG_FILE" 2>/dev/null || echo "full")"
+    lbl="$(jq -r '.label // "CPU"' "$CFG_FILE" 2>/dev/null || echo "CPU")"
+    rad="$(jq -r '.radius // 16' "$CFG_FILE" 2>/dev/null || echo 16)"
+
+    if [ -n "$temp_txt" ]; then
+        det="${cpu_pct}% · ${temp_txt} · ↓${spd_txt}"
+        sub="CPU ${cpu_pct}% · ${temp_txt} · ${mem_txt} · ↓${spd_txt}"
+    else
+        det="${cpu_pct}% · M${mem_pct} · ↓${spd_txt}"
+        sub="CPU ${cpu_pct}% · ${mem_txt} · ↓${spd_txt}"
+    fi
+
+    tmp="${SB_FILE}.tmp.$$"
+    jq -n --arg id "sys.hud" --arg lbl "$lbl" --arg det "$det" \
+          --arg tit "顶栏算力与网速微胶囊" --arg sub "$sub" \
+          --arg dot "$dot" --arg theme "$theme" --arg dmode "$dmode" \
+          --argjson rad "$rad" --arg ts "$(date -Iseconds)" \
+          '{app_id:$id, label:$lbl, detail:$det, title:$tit, subtitle:$sub, dot:$dot, online:true, theme:$theme, display_mode:$dmode, radius:$rad, show_dot:true, anchor:"auto_left", updated_at:$ts}' > "$tmp"
+    mv -f "$tmp" "$SB_FILE"
+done
