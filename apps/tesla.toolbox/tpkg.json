@@ -3,7 +3,7 @@
   "app_id": "tesla.toolbox",
   "name": "特斯拉工程工具箱",
   "launcher_title_ascii": "Toolbox",
-  "summary": "零补丁实车工程与维护旗舰：OTA 停止拉取三层拦截与刷写联锁安全清包、全量开关重启持久化恢复、车主独立 SSH 穿透（Wi-Fi/ZeroTier/Tailscale 动态防火墙/行车不断连/锁车防休眠）、服务/开发者/安全工厂模式、3秒极速软重载与 1400+ DataValue 实时总线探针。",
+  "summary": "零补丁实车工程与自定义工坊旗舰：内置模块化「自定义工坊」（多按钮/内嵌参数/后台进程托管/可选自动维持/钉入车机顶栏开关/手机扫码与链接及 U 盘导入功能包）、全域无限制 DataValue 跨总线读写、OTA 三层拦截与安全清包、车主独立 SSH、工程与工厂模式及一键安全总闸。",
   "category": "tools",
   "type": "webapp",
   "surfaces": [
@@ -17,8 +17,8 @@
     "subtitle_off": "车主 SSH 服务已停止",
     "default_enabled": true
   },
-  "version": "1.1.2",
-  "min_store_version": "2.8.0",
+  "version": "1.2.0",
+  "min_store_version": "2.9.7",
   "glyph": "TB",
   "color": "linear-gradient(135deg,#e11d48,#2563eb)",
   "permission_level": "L4",
@@ -58,5 +58,5 @@
       "portrait"
     ]
   },
-  "changelog": "v1.1.2 国行 2026 副驾行车娱乐模式彻底修复：同步解除 FEATURE_disablePassengerPlay 国行限制、启用 FEATURE_ignorePassengerPlaySeatSensor 免副驾座椅重力感应，并联动关闭 GUI_theaterIsLimitedToAudioOnly / GUI_rearTheaterIsLimitedToAudioOnly / GUI_browserIsLimitedToAudioOnly 放行行车游戏/剧院/浏览器视频；换挡进入 D 档即时保活巡检，防止 QtCar 切挡后自动重置。"
+  "changelog": "v1.2.0 重磅新增「自定义工坊」与全域无限制 DataValue 读写：支持模块化功能卡片（动态状态徽章、内嵌输入框/分段档位、多按钮、后台进程托管、可选显示自动维持开关、一键钉入车机顶栏开关中心）、手机扫码双向空投工作台（支持手机 5G 代拉链接、JSON 导入与手机端可视化编卡）、车机链接订阅更新与 U 盘备份、DataValue 探针彻底解除白名单限制并支持跨服务双通道强写与一键转自定义卡片，联动右上角「一键恢复原厂安全态」总闸。"
 }

@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>特斯拉工程工具箱 · Tesla Toolbox v1.1</title>
+<title>特斯拉工程工具箱 · Tesla Toolbox v1.2</title>
 <script src="./appstore-bridge.js"></script>
+<script src="./qrcode.js"></script>
 <style>
   :root {
     --bg: #0b1120;
@@ -102,7 +103,7 @@
   .body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
   .rail {
     width: 214px; flex-shrink: 0; background: var(--panel); border-right: 1px solid var(--border);
-    padding: 12px 10px; display: flex; flex-direction: column; gap: 6px;
+    padding: 12px 10px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto;
   }
   .nav-btn {
     min-height: 54px; width: 100%; border-radius: 14px; padding: 8px 12px;
@@ -253,6 +254,63 @@
   .toast.show { display: block; }
   .stat-k { font-size: 11px; color: var(--muted); }
   .stat-v { font-size: 15px; font-weight: 800; margin-top: 4px; }
+
+  /* Custom Studio Styles */
+  .modal-lg { max-width: 780px; max-height: 88vh; overflow-y: auto; }
+  .modal-md { max-width: 580px; max-height: 88vh; overflow-y: auto; }
+  .c-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 15px;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 11px;
+  }
+  .c-card.is-on { border-color: rgba(16,185,129,0.42); }
+  .c-card.is-warn { border-color: rgba(245,158,11,0.45); }
+  .c-summary {
+    font-size: 12px; color: var(--muted); line-height: 1.48; word-break: break-word;
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px;
+  }
+  .c-params { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .c-param-inp {
+    min-height: 36px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--border);
+    background: var(--code-bg); color: var(--text); font-size: 12px; outline: none; min-width: 110px; flex: 1;
+  }
+  .c-param-inp:focus { border-color: var(--accent); }
+  .c-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .c-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding-top: 9px; border-top: 1px solid var(--border);
+  }
+  .mini-chip {
+    min-height: 28px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--panel2); color: var(--muted); font-size: 11.5px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+  .mini-chip.on { background: var(--green-bg); border-color: var(--green-bd); color: var(--green-t); }
+  .mini-chip.on-blue { background: var(--active); border-color: rgba(59,130,246,0.48); color: var(--accent-t); }
+  .out-console {
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 14px;
+    padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .out-pre {
+    margin: 0; font-size: 12px; line-height: 1.5; color: var(--text); white-space: pre-wrap;
+    word-break: break-all; max-height: 180px; overflow-y: auto;
+  }
+  .qr-box {
+    background: #ffffff; padding: 14px; border-radius: 14px; display: inline-flex;
+    align-items: center; justify-content: center; margin: 0 auto; min-width: 224px; min-height: 224px;
+  }
+  .qr-box svg { width: 204px; height: 204px; display: block; }
+  .chk-row {
+    display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;
+    padding: 8px 11px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--border);
+  }
+  .chk-row input { width: 17px; height: 17px; accent-color: #2563eb; flex-shrink: 0; }
+  .lbl-sm { font-size: 11.5px; font-weight: 700; color: var(--muted); margin-bottom: 4px; display: block; }
+  .panic-strip {
+    display: none; background: var(--amber-bg); border: 1px solid var(--amber-bd); color: var(--amber-t);
+    border-radius: 14px; padding: 11px 14px; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    font-size: 12.5px; font-weight: 700;
+  }
+  .panic-strip.show { display: flex; }
 </style>
 </head>
 <body>
@@ -273,11 +331,11 @@
       <div>
         <div class="hdr-title">
           <span>特斯拉工程工具箱</span>
-          <span class="pill pill-blue">v1.1.2 · L4 Root</span>
+          <span class="pill pill-blue">v1.2.0 · L4 Root</span>
           <span id="hdrFwPill" class="pill mono">INFOZ · 2026.x</span>
           <span id="hdrPersistPill" class="pill pill-green">💾 开关持久化</span>
         </div>
-        <div class="hdr-sub">零根分区补丁 · OTA 拦截与安全清包 / 重启开关持久化 / 车主独立 SSH / 工程模式安全护栏 / DataValue 探针</div>
+        <div class="hdr-sub">自定义功能工坊 · 全域无限制 DataValue 读写 / OTA 拦截清包 / 车主独立 SSH / 工程与工厂安全护栏</div>
       </div>
     </div>
     <div class="hdr-r">
@@ -332,12 +390,23 @@
         </div>
       </button>
 
+      <button id="nav-custom" class="nav-btn" onclick="switchTab('custom')">
+        <div class="nav-l">
+          <span class="nav-ico">🧩</span>
+          <div>
+            <div class="nav-t">自定义工坊</div>
+            <div id="navCustomSub" class="nav-s">自定义卡片与脚本</div>
+          </div>
+        </div>
+        <span id="navCustomDot" class="dot"></span>
+      </button>
+
       <button id="nav-dv" class="nav-btn" onclick="switchTab('dv')">
         <div class="nav-l">
           <span class="nav-ico">📡</span>
           <div>
             <div class="nav-t">DataValue 探针</div>
-            <div id="navDvSub" class="nav-s">实时车辆总线信号</div>
+            <div id="navDvSub" class="nav-s">全域自由读写信号</div>
           </div>
         </div>
       </button>
@@ -697,7 +766,46 @@
         </div>
       </section>
 
-      <!-- ==================== TAB 4: DATAVALUE BUS EXPLORER ==================== -->
+      <!-- ==================== TAB 4: CUSTOM FEATURE STUDIO ==================== -->
+      <section id="tab-custom" class="tab">
+        <div id="customPanicStrip" class="panic-strip">
+          <span>⚠️ 已触发「一键恢复原厂安全态」总闸：所有自定义后台进程已停止、自动维持与顶栏子开关已安全挂起（卡片配置完好未删）。</span>
+          <button class="btn btn-sm btn-primary" onclick="resumeCustomPanic()">解除挂起并恢复</button>
+        </div>
+
+        <div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;">
+          <div class="row" style="flex-wrap:wrap;">
+            <div id="customGroupRow" class="chip-row" style="flex:1;min-width:220px;">
+              <button class="chip on" onclick="setCustomGroup('all')">全部</button>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-sm btn-primary" onclick="openCardEditor(null)">➕ 新建功能</button>
+              <button class="btn btn-sm" onclick="openQrPairModal()">📱 手机扫码导入/编辑</button>
+              <button class="btn btn-sm" onclick="openUrlImportModal()">🔗 链接导入/订阅</button>
+              <button class="btn btn-sm" onclick="openUsbModal()">💾 U 盘导入/备份</button>
+              <button class="btn btn-sm" onclick="loadCustomCards()">🔄 刷新</button>
+            </div>
+          </div>
+          <div id="customSubStrip" style="display:none;gap:8px;flex-wrap:wrap;align-items:center;padding-top:8px;border-top:1px solid var(--border);"></div>
+        </div>
+
+        <div id="customCardsGrid" class="grid-2">
+          <div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted);padding:26px;">正在加载自定义功能卡片...</div>
+        </div>
+
+        <div class="out-console">
+          <div class="row">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span style="font-size:12.5px;font-weight:800;">最近操作输出</span>
+              <span id="outMetaPill" class="pill" style="padding:2px 8px;font-size:11px;">就绪</span>
+            </div>
+            <button class="btn btn-sm" onclick="clearCustomOutput()">清空</button>
+          </div>
+          <pre id="customOutPre" class="out-pre mono">就绪。点击上方任意自定义按钮即可在此查看实时执行输出、耗时与退出码。</pre>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 5: DATAVALUE BUS EXPLORER (100% UNLOCKED) ==================== -->
       <section id="tab-dv" class="tab">
         <div class="grid-5">
           <div class="card" style="padding:11px 13px;"><div class="stat-k">CPU 负载</div><div id="hwCpu" class="stat-v mono">--%</div></div>
@@ -708,16 +816,27 @@
         </div>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <input id="dvSearch" class="inp" style="flex:1;min-width:220px;" type="text" placeholder="搜索全量车辆 DataValue（如 BMS_ / GUI_ / VAPI_ / HVAC_）..." oninput="debouncedDvQuery()">
+          <input id="dvSearch" class="inp" style="flex:1;min-width:220px;" type="text" placeholder="搜索全量车辆 DataValue（支持直接输入隐藏键名强查，如 FEATURE_ / GUI_ / VAPI_）..." oninput="debouncedDvQuery()">
+          <select id="dvSvcSel" class="inp" style="width:165px;" onchange="loadDvTable()">
+            <option value="ALL">全部总线 (ALL)</option>
+            <option value="CenterDisplay">CenterDisplay</option>
+            <option value="VehicleService">VehicleService</option>
+            <option value="CarServer">CarServer</option>
+            <option value="Media">Media</option>
+            <option value="Navigation">Navigation</option>
+            <option value="Connectivity">Connectivity</option>
+          </select>
+          <button class="btn btn-sm btn-primary" onclick="openDirectDvModal()">✍️ 直接读写任意键</button>
           <button class="btn btn-sm" onclick="loadDvTable()">刷新</button>
         </div>
 
         <div class="chip-row">
           <button id="dvc-star" class="chip" onclick="setDvCat('star')">⭐ 盯盘收藏</button>
-          <button id="dvc-all" class="chip on" onclick="setDvCat('all')">全部信号</button>
-          <button id="dvc-BMS" class="chip" onclick="setDvCat('BMS')">BMS 三电</button>
+          <button id="dvc-all" class="chip on" onclick="setDvCat('all')">全部信号 (全开放)</button>
+          <button id="dvc-FEATURE" class="chip" onclick="setDvCat('FEATURE')">FEATURE 特性</button>
           <button id="dvc-GUI" class="chip" onclick="setDvCat('GUI')">GUI 界面</button>
           <button id="dvc-VAPI" class="chip" onclick="setDvCat('VAPI')">VAPI 车身</button>
+          <button id="dvc-BMS" class="chip" onclick="setDvCat('BMS')">BMS 三电</button>
           <button id="dvc-HVAC" class="chip" onclick="setDvCat('HVAC')">HVAC 热管理</button>
           <button id="dvc-DAS" class="chip" onclick="setDvCat('DAS')">DAS 智驾</button>
         </div>
@@ -726,10 +845,10 @@
           <table>
             <thead>
               <tr>
-                <th style="width:52px;">盯盘</th>
+                <th style="width:48px;">盯盘</th>
                 <th>信号名 (DataValue)</th>
                 <th>实时数值</th>
-                <th style="text-align:right;width:130px;">操作</th>
+                <th style="text-align:right;width:190px;">自由操作</th>
               </tr>
             </thead>
             <tbody id="dvBody">
@@ -807,15 +926,213 @@
   </div>
 </div>
 
-<!-- DataValue Edit Modal -->
+<!-- DataValue Edit Modal (100% Unlocked Dual-Channel) -->
 <div id="dvEditModal" class="modal-bg">
-  <div class="modal">
-    <div style="font-size:15px;font-weight:800;">在线写入安全白名单 DataValue</div>
-    <div id="dvEditKey" class="code-box mono" style="font-weight:800;color:var(--accent-t);"></div>
-    <input id="dvEditVal" class="inp mono" type="text">
-    <div class="seg seg-2">
+  <div class="modal modal-md">
+    <div style="font-size:15px;font-weight:800;">✍️ 自由写入车辆 DataValue（L4 双通道）</div>
+    <div>
+      <label class="lbl-sm">信号名 (Key)</label>
+      <input id="dvEditKeyInput" class="inp mono" style="width:100%;" placeholder="如 FEATURE_xxx / GUI_xxx / VAPI_xxx">
+    </div>
+    <div class="grid-2" style="gap:10px;">
+      <div>
+        <label class="lbl-sm">目标写入通道 (sdv + set-local-dv)</label>
+        <select id="dvEditSvc" class="inp" style="width:100%;">
+          <option value="auto">智能双通道 (推荐)</option>
+          <option value="CenterDisplay">CenterDisplay</option>
+          <option value="VehicleService">VehicleService</option>
+          <option value="CarServer">CarServer</option>
+          <option value="Media">Media</option>
+          <option value="Navigation">Navigation</option>
+          <option value="Connectivity">Connectivity</option>
+        </select>
+      </div>
+      <div style="display:flex;align-items:flex-end;">
+        <button class="btn" style="width:100%;" onclick="probeDirectDvVal()">读取当前值</button>
+      </div>
+    </div>
+    <div>
+      <label class="lbl-sm">新数值 (Value，支持 true / false / 数字 / 字符串 / JSON)</label>
+      <input id="dvEditVal" class="inp mono" style="width:100%;" type="text">
+    </div>
+    <div class="seg seg-3">
       <button class="btn" onclick="closeModal('dvEditModal')">取消</button>
-      <button class="btn btn-primary" onclick="submitDvEdit()">执行 sdv 写入</button>
+      <button class="btn" onclick="convertModalDvToCard()">➕ 转为自定义卡片</button>
+      <button class="btn btn-primary" onclick="submitDvEdit()">立即写入</button>
+    </div>
+  </div>
+</div>
+
+<!-- Custom Card Visual Creator / Editor Modal -->
+<div id="cardEditorModal" class="modal-bg">
+  <div class="modal modal-lg">
+    <div class="row">
+      <div id="ceModalTitle" style="font-size:16px;font-weight:800;">➕ 新建自定义功能卡片</div>
+      <div style="display:flex;gap:6px;">
+        <button id="btnToggleRawJson" class="btn btn-sm" onclick="toggleEditorJsonMode()">源码 JSON</button>
+        <button class="btn btn-sm" onclick="closeModal('cardEditorModal')">关闭</button>
+      </div>
+    </div>
+
+    <div id="ceVisualPane" style="display:flex;flex-direction:column;gap:10px;">
+      <div class="row" style="gap:6px;flex-wrap:wrap;">
+        <span style="font-size:12px;color:var(--muted);font-weight:700;">快捷模板：</span>
+        <button class="btn btn-sm" onclick="applyCardTpl('simple')">空白脚本卡</button>
+        <button class="btn btn-sm" onclick="applyCardTpl('dv_toggle')">DataValue 开关卡</button>
+        <button class="btn btn-sm" onclick="applyCardTpl('dv_select')">DataValue 多档位卡</button>
+        <button class="btn btn-sm" onclick="applyCardTpl('bg_daemon')">后台进程托管卡</button>
+      </div>
+
+      <div class="grid-2" style="gap:10px;">
+        <div>
+          <label class="lbl-sm">卡片标题 *</label>
+          <input id="ceTitle" class="inp" style="width:100%;" placeholder="例：停止模式与自动换挡">
+        </div>
+        <div>
+          <label class="lbl-sm">分组标签</label>
+          <input id="ceGroup" class="inp" style="width:100%;" value="自定义功能" placeholder="隐藏特性 / 网络与抓包 / 系统与服务">
+        </div>
+      </div>
+
+      <div class="grid-2" style="gap:10px;">
+        <div>
+          <label class="lbl-sm">卡片 ID（可选，英文/数字，留空自动生成）</label>
+          <input id="ceId" class="inp mono" style="width:100%;" placeholder="例如 stop_mode_unlock">
+        </div>
+        <div>
+          <label class="lbl-sm">卡片简述</label>
+          <input id="ceDesc" class="inp" style="width:100%;" placeholder="说明该卡片作用">
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <label class="chk-row">
+          <input id="ceRequirePark" type="checkbox">
+          <span>🅿️ 仅限驻车 P 档执行（行驶中自动禁止点击防误触）</span>
+        </label>
+        <label class="chk-row">
+          <input id="ceShowPersist" type="checkbox" onchange="updateEditorCondBoxes()">
+          <span>⚡ 在卡片上显示「开机 / 休眠唤醒 / 切挡自动维持」开关（由卡片自行决定是否显示）</span>
+        </label>
+        <label class="chk-row">
+          <input id="cePinSwitch" type="checkbox" onchange="updateEditorCondBoxes()">
+          <span>📌 钉入车机顶栏「快捷开关中心」（免开工具箱在原车顶栏一键开关）</span>
+        </label>
+      </div>
+
+      <div>
+        <label class="lbl-sm">实时状态探针脚本 <span class="mono">status_cmd</span>（可选，输出 <span class="mono">green|徽章文字|实时摘要</span>）</label>
+        <textarea id="ceStatusCmd" class="inp mono" style="min-height:58px;" placeholder='v=$(tb_dv_get GUI_xxx); [ "$v" = "true" ] && echo "green|已激活|当前值=$v" || echo "gray|未开启|当前值=${v:-false}"'></textarea>
+      </div>
+
+      <div id="cePersistBox" class="sub-box" style="display:none;flex-direction:column;gap:6px;">
+        <label class="lbl-sm">自动维持脚本 <span class="mono">persist_cmd</span>（开启该卡的「自动维持」时由后台守护巡检调用；留空则复用顶栏开启/首按钮命令）</label>
+        <textarea id="cePersistCmd" class="inp mono" style="min-height:54px;" placeholder="tb_dv_set GUI_xxx true"></textarea>
+      </div>
+
+      <div id="ceSwitchBox" class="sub-box" style="display:none;flex-direction:column;gap:6px;">
+        <div class="grid-2" style="gap:8px;">
+          <div>
+            <label class="lbl-sm">顶栏开关「开启」命令 <span class="mono">switch_on_cmd</span></label>
+            <textarea id="ceSwOn" class="inp mono" style="min-height:52px;" placeholder="留空默认执行第 1 个按钮"></textarea>
+          </div>
+          <div>
+            <label class="lbl-sm">顶栏开关「关闭」命令 <span class="mono">switch_off_cmd</span></label>
+            <textarea id="ceSwOff" class="inp mono" style="min-height:52px;" placeholder="留空默认执行第 2 个按钮"></textarea>
+          </div>
+        </div>
+      </div>
+
+      <div class="sub-box" style="display:flex;flex-direction:column;gap:8px;">
+        <div class="row">
+          <span style="font-size:12.5px;font-weight:800;">内嵌参数控件（文本框 IP/端口 或 分段多档位）</span>
+          <button class="btn btn-sm" onclick="ceAddParam()">+ 添加参数</button>
+        </div>
+        <div id="ceParamsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+
+      <div class="sub-box" style="display:flex;flex-direction:column;gap:8px;">
+        <div class="row">
+          <span style="font-size:12.5px;font-weight:800;">动作按钮（1~4 个 · 满血 UID 0 Root · 自动加载 <span class="mono">tb_dv_get / tb_dv_set / tb_popup / tb_bg_start / tb_bg_stop</span>）</span>
+          <button class="btn btn-sm" onclick="ceAddAction()">+ 添加按钮</button>
+        </div>
+        <div id="ceActionsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+    </div>
+
+    <div id="ceJsonPane" style="display:none;flex-direction:column;gap:8px;">
+      <div class="card-d">直接编辑单张卡片 JSON 源码（支持所有字段），点击保存即生效：</div>
+      <textarea id="ceRawJson" class="inp mono" style="min-height:320px;"></textarea>
+    </div>
+
+    <div class="seg seg-2">
+      <button class="btn" onclick="closeModal('cardEditorModal')">取消</button>
+      <button class="btn btn-primary" onclick="saveCardFromEditor()">💾 保存卡片</button>
+    </div>
+  </div>
+</div>
+
+<!-- Phone QR LAN-Drop Studio Modal -->
+<div id="qrPairModal" class="modal-bg">
+  <div class="modal modal-md">
+    <div class="row">
+      <div style="font-size:16px;font-weight:800;">📱 手机扫码工作台（导入 / 远程编辑 / 导出分享）</div>
+      <button class="btn btn-sm" onclick="closeQrPairModal()">关闭并收起端口</button>
+    </div>
+    <div class="card-d">
+      手机与车机连同一热点 / Wi-Fi / ZeroTier 后扫码打开手机端页面：可直接用手机 <strong>5G 流量代拉 GitHub/Gist 链接</strong>、上传微信群 <span class="mono">.json</span> 功能包、用手机键盘舒服地写脚本，或导出车机卡片分享给车友。
+    </div>
+    <div class="qr-box" id="tbQrBox"><span style="color:#475569;font-size:12px;">正在启动安全配对端口...</span></div>
+    <div id="tbPairChips" class="chip-row" style="justify-content:center;"></div>
+    <div id="tbPairUrl" class="code-box mono" style="font-size:11.5px;justify-content:center;word-break:break-all;">--</div>
+    <div class="row">
+      <span id="tbPairCountdown" style="font-size:12px;color:var(--green-t);font-weight:700;">等待配对...</span>
+      <button class="btn btn-sm" onclick="startQrPair()">重新生成二维码</button>
+    </div>
+  </div>
+</div>
+
+<!-- URL Import & Subscription Modal -->
+<div id="urlImportModal" class="modal-bg">
+  <div class="modal modal-md">
+    <div class="row">
+      <div style="font-size:16px;font-weight:800;">🔗 通过链接导入或订阅自定义功能包</div>
+      <button class="btn btn-sm" onclick="closeModal('urlImportModal')">关闭</button>
+    </div>
+    <div class="card-d">支持单个功能 JSON 或多卡片合集包链接（GitHub Raw / Gist / Cloudflare / 自建站）。如车机无外网，可使用「手机扫码工作台」由手机 5G 代拉。</div>
+    <div style="display:flex;gap:8px;">
+      <input id="urlImpInput" class="inp mono" style="flex:1;" type="url" placeholder="https://.../my-pack.tbpack.json">
+      <button class="btn btn-primary" onclick="previewUrlOnCar()">解析预览</button>
+    </div>
+    <div id="urlPrevBox" style="display:none;flex-direction:column;gap:8px;">
+      <div class="row">
+        <span id="urlPrevTitle" style="font-size:13px;font-weight:800;"></span>
+        <button class="btn btn-sm" onclick="toggleAllUrlPrev()">全选 / 反选</button>
+      </div>
+      <div id="urlPrevList" style="display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto;"></div>
+      <label class="chk-row">
+        <input id="urlImpSubscribe" type="checkbox" checked>
+        <span>同时订阅该链接（作者更新后可在自定义工坊一键同步更新）</span>
+      </label>
+      <button class="btn btn-primary" onclick="confirmUrlImport()">导入所选功能</button>
+    </div>
+  </div>
+</div>
+
+<!-- USB Import / Backup Modal -->
+<div id="usbModal" class="modal-bg">
+  <div class="modal modal-md">
+    <div class="row">
+      <div style="font-size:16px;font-weight:800;">💾 U 盘离线功能包导入与备份</div>
+      <button class="btn btn-sm" onclick="closeModal('usbModal')">关闭</button>
+    </div>
+    <div class="card-d">自动扫描手套箱 U 盘 <span class="mono">/mnt/usb/PlaidBox_Toolbox/*.json</span>（兼容 <span class="mono">/media</span>），无需联网即可导入或整包备份。</div>
+    <div id="usbFileList" style="display:flex;flex-direction:column;gap:8px;max-height:240px;overflow-y:auto;">
+      <div style="color:var(--muted);font-size:12px;text-align:center;padding:16px;">正在扫描 U 盘...</div>
+    </div>
+    <div class="seg seg-2">
+      <button class="btn" onclick="scanUsbPacks()">🔄 重新扫描 U 盘</button>
+      <button class="btn btn-primary" onclick="exportPacksToUsb()">📤 备份全部卡片到 U 盘</button>
     </div>
   </div>
 </div>
@@ -880,11 +1197,14 @@ async function runHelper(argStr) {
 
 function switchTab(id) {
   curTab = id;
-  ['ssh', 'ota', 'modes', 'maint', 'dv'].forEach(t => {
-    document.getElementById('tab-' + t).classList.toggle('active', t === id);
-    document.getElementById('nav-' + t).classList.toggle('active', t === id);
+  ['ssh', 'ota', 'modes', 'maint', 'custom', 'dv'].forEach(t => {
+    const tabEl = document.getElementById('tab-' + t);
+    const navEl = document.getElementById('nav-' + t);
+    if (tabEl) tabEl.classList.toggle('active', t === id);
+    if (navEl) navEl.classList.toggle('active', t === id);
   });
   if (id === 'dv') loadDvTable();
+  if (id === 'custom') loadCustomCards();
 }
 
 function render(d) {
@@ -1062,6 +1382,18 @@ function render(d) {
   document.getElementById('reloadCard').classList.toggle('locked', !isP);
   document.getElementById('rebootCard').classList.toggle('locked', !isP);
 
+  // Custom Studio Nav Badge
+  if (d.custom_summary) {
+    const cs = d.custom_summary;
+    const sub = cs.panic_suspended
+      ? '安全总闸已挂起'
+      : `${cs.count || 0} 个功能${cs.active_bg ? (' · ' + cs.active_bg + ' 后台') : ''}`;
+    const elSub = document.getElementById('navCustomSub');
+    const elDot = document.getElementById('navCustomDot');
+    if (elSub) elSub.textContent = sub;
+    if (elDot) elDot.className = 'dot ' + (cs.panic_suspended ? 'amber' : (cs.active_bg > 0 ? 'green' : ''));
+  }
+
   // HW Strip
   document.getElementById('hwCpu').textContent = (d.hw.cpu_pct || 0) + '%';
   document.getElementById('hwTemp').textContent = d.hw.temp || '--';
@@ -1146,8 +1478,9 @@ async function sendPopupTest() {
 
 function setDvCat(cat) {
   dvCat = cat;
-  ['star', 'all', 'BMS', 'GUI', 'VAPI', 'HVAC', 'DAS'].forEach(c => {
-    document.getElementById('dvc-' + c).classList.toggle('on', c === cat);
+  ['star', 'all', 'FEATURE', 'GUI', 'VAPI', 'BMS', 'HVAC', 'DAS'].forEach(c => {
+    const el = document.getElementById('dvc-' + c);
+    if (el) el.classList.toggle('on', c === cat);
   });
   loadDvTable();
 }
@@ -1159,17 +1492,18 @@ function debouncedDvQuery() {
 
 async function loadDvTable() {
   const q = (document.getElementById('dvSearch').value || '').trim();
-  const payload = { q, cat: dvCat === 'star' ? 'all' : dvCat, star: dvCat === 'star' };
+  const svc = (document.getElementById('dvSvcSel') && document.getElementById('dvSvcSel').value) || 'ALL';
+  const payload = { q, cat: dvCat === 'star' ? 'all' : dvCat, star: dvCat === 'star', svc };
   const r = await runHelper('dv-query-b64 ' + toB64(payload));
   const body = document.getElementById('dvBody');
   if (!r || !r.ok) {
     body.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--red-t);padding:18px;">${esc((r && r.message) || '查询失败')}</td></tr>`;
     return;
   }
-  document.getElementById('navDvSub').textContent = `匹配 ${r.total || 0} 项信号`;
+  document.getElementById('navDvSub').textContent = `匹配 ${r.total || 0} 项 · 全开放`;
   const items = r.items || [];
   if (!items.length) {
-    body.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:20px;">未匹配到对应信号</td></tr>';
+    body.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:20px;">未匹配到对应信号（可点上方「直接读写任意键」强读隐藏内部信号）</td></tr>';
     return;
   }
   body.innerHTML = items.map(it => `
@@ -1177,10 +1511,9 @@ async function loadDvTable() {
       <td><button class="star-btn ${it.star ? 'on' : ''}" onclick="toggleDvStar('${esc(it.k)}')">${it.star ? '★' : '☆'}</button></td>
       <td class="mono" style="font-weight:700;">${esc(it.k)}</td>
       <td class="mono" style="color:${it.v === 'true' ? 'var(--green-t)' : 'var(--text)'};word-break:break-all;">${esc(it.v)}</td>
-      <td style="text-align:right;">
-        ${it.ro
-          ? '<span class="pill" style="padding:2px 8px;">🔒 只读保护</span>'
-          : `<button class="btn btn-sm" onclick="openDvEdit('${esc(it.k)}','${esc(it.v)}')">改值</button>`}
+      <td style="text-align:right;white-space:nowrap;">
+        <button class="btn btn-sm" onclick="openDvEdit('${esc(it.k)}','${esc(it.v)}')">改值</button>
+        <button class="btn btn-sm" style="margin-left:4px;" onclick="createCardFromDv('${esc(it.k)}','${esc(it.v)}')">➕ 转卡片</button>
       </td>
     </tr>
   `).join('');
@@ -1191,20 +1524,729 @@ async function toggleDvStar(k) {
   loadDvTable();
 }
 
-function openDvEdit(k, v) {
+async function openDvEdit(k, previewVal) {
   dvEditTarget = k;
-  document.getElementById('dvEditKey').textContent = k;
-  document.getElementById('dvEditVal').value = v;
+  document.getElementById('dvEditKeyInput').value = k;
+  const curSvc = (document.getElementById('dvSvcSel') && document.getElementById('dvSvcSel').value) || 'ALL';
+  document.getElementById('dvEditSvc').value = (curSvc && curSvc !== 'ALL') ? curSvc : 'auto';
+  document.getElementById('dvEditVal').value = previewVal || '';
+  openModal('dvEditModal');
+  // Fetch full untruncated live value so long values are never corrupted
+  const r = await runHelper('dv-get-b64 ' + toB64({ k, svc: curSvc }));
+  if (r && r.ok && typeof r.v === 'string' && r.v !== '') {
+    document.getElementById('dvEditVal').value = r.v;
+  }
+}
+
+function openDirectDvModal() {
+  dvEditTarget = '';
+  document.getElementById('dvEditKeyInput').value = (document.getElementById('dvSearch').value || '').trim();
+  document.getElementById('dvEditSvc').value = 'auto';
+  document.getElementById('dvEditVal').value = '';
   openModal('dvEditModal');
 }
 
+async function probeDirectDvVal() {
+  const k = document.getElementById('dvEditKeyInput').value.trim();
+  if (!k) return showToast('请先输入信号名');
+  const svc = document.getElementById('dvEditSvc').value || 'auto';
+  const r = await runHelper('dv-get-b64 ' + toB64({ k, svc: svc === 'auto' ? 'ALL' : svc }));
+  if (r && r.ok) {
+    document.getElementById('dvEditVal').value = r.v || '';
+    showToast(r.v ? ('当前值：' + r.v) : '未读到值（可能为空或仅支持直接写入）');
+  } else {
+    showToast((r && r.message) || '读取失败');
+  }
+}
+
 async function submitDvEdit() {
+  const k = document.getElementById('dvEditKeyInput').value.trim();
   const v = document.getElementById('dvEditVal').value.trim();
+  const svc = document.getElementById('dvEditSvc').value || 'auto';
+  if (!k) return showToast('信号名不能为空');
   closeModal('dvEditModal');
-  const r = await runHelper('dv-set-b64 ' + toB64({ k: dvEditTarget, v }));
+  const r = await runHelper('dv-set-b64 ' + toB64({ k, v, svc }));
   showToast((r && r.message) || '写入完成');
   loadDvTable();
   refresh();
+}
+
+function createCardFromDv(k, curVal) {
+  const svcSel = (document.getElementById('dvSvcSel') && document.getElementById('dvSvcSel').value) || 'ALL';
+  const svcArg = (svcSel && svcSel !== 'ALL') ? (' ' + svcSel) : '';
+  const isBool = (curVal === 'true' || curVal === 'false' || curVal === '');
+  const onVal = isBool ? 'true' : (curVal || '1');
+  const offVal = isBool ? 'false' : '0';
+  const draft = {
+    id: '',
+    title: '控制 ' + k,
+    group: '隐藏特性',
+    description: `自由读写车辆信号 ${k}（支持双通道强写）`,
+    require_park: false,
+    show_persist: true,
+    persist_enabled: false,
+    persist_cmd: `tb_dv_set ${k} ${onVal}${svcArg}`,
+    pin_topbar_switch: false,
+    switch_on_cmd: `tb_dv_set ${k} ${onVal}${svcArg}`,
+    switch_off_cmd: `tb_dv_set ${k} ${offVal}${svcArg}`,
+    status_cmd: `v=$(tb_dv_get ${k}${svcArg})\n[ "$v" = "${onVal}" ] && echo "green|已开启|${k}=$v" || echo "gray|当前: \${v:-空}|${k}=\${v:-空}"`,
+    params: [],
+    actions: [
+      { id: 'on', label: '开启 (' + onVal + ')', style: 'primary', cmd: `tb_dv_set ${k} ${onVal}${svcArg}\ntb_popup "已写入 ${k} = ${onVal}"\necho "${k} -> ${onVal}"` },
+      { id: 'off', label: '还原 (' + offVal + ')', style: 'default', cmd: `tb_dv_set ${k} ${offVal}${svcArg}\ntb_popup "已还原 ${k} = ${offVal}"\necho "${k} -> ${offVal}"` }
+    ]
+  };
+  switchTab('custom');
+  openCardEditor(draft, true);
+}
+
+function convertModalDvToCard() {
+  const k = document.getElementById('dvEditKeyInput').value.trim();
+  const v = document.getElementById('dvEditVal').value.trim();
+  if (!k) return showToast('请先输入信号名');
+  closeModal('dvEditModal');
+  createCardFromDv(k, v);
+}
+
+/* ==================== CUSTOM FEATURE STUDIO JS ==================== */
+let customState = { panic_suspended: false, cards: [], subscriptions: [], last_output: null, pair_active: false };
+let customGroup = 'all';
+let ceParams = [];
+let ceActions = [];
+let ceJsonMode = false;
+let urlPreviewPack = null;
+let pairPollTimer = null;
+let pairLastSeq = -1;
+let pairSelectedIp = '';
+
+function setCustomGroup(g) {
+  customGroup = g;
+  renderCustomStudio();
+}
+
+async function loadCustomCards() {
+  const r = await runHelper('custom-list');
+  if (r && r.ok) {
+    customState = r;
+    renderCustomStudio();
+  } else {
+    showToast((r && r.message) || '加载自定义工坊失败');
+  }
+}
+
+function renderCustomStudio() {
+  const strip = document.getElementById('customPanicStrip');
+  if (strip) strip.classList.toggle('show', !!customState.panic_suspended);
+
+  const cards = customState.cards || [];
+  const groups = ['all'];
+  cards.forEach(c => {
+    const g = (c.group || '自定义功能').trim();
+    if (g && !groups.includes(g)) groups.push(g);
+  });
+  if (!groups.includes(customGroup)) customGroup = 'all';
+
+  const gr = document.getElementById('customGroupRow');
+  if (gr) {
+    gr.innerHTML = groups.map(g => `
+      <button class="chip ${customGroup === g ? 'on' : ''}" onclick="setCustomGroup('${esc(g)}')">
+        ${g === 'all' ? ('全部 (' + cards.length + ')') : esc(g)}
+      </button>
+    `).join('');
+  }
+
+  const subs = customState.subscriptions || [];
+  const subStrip = document.getElementById('customSubStrip');
+  if (subStrip) {
+    if (subs.length) {
+      subStrip.style.display = 'flex';
+      subStrip.innerHTML = '<span style="font-size:11.5px;color:var(--muted);font-weight:700;">已订阅远程功能包：</span>' + subs.map(s => `
+        <span class="pill" style="gap:6px;">
+          <span>📦 ${esc(s.name || s.url)}</span>
+          <button class="mini-chip" style="min-height:22px;padding:0 6px;" onclick="syncSubPack('${esc(s.url)}')">同步更新</button>
+          <button class="mini-chip" style="min-height:22px;padding:0 6px;" onclick="delSubPack('${esc(s.url)}')">✕</button>
+        </span>
+      `).join('');
+    } else {
+      subStrip.style.display = 'none';
+    }
+  }
+
+  const shown = customGroup === 'all' ? cards : cards.filter(c => (c.group || '自定义功能').trim() === customGroup);
+  const grid = document.getElementById('customCardsGrid');
+  const isP = cur.gear === 'P';
+
+  if (!shown.length) {
+    grid.innerHTML = `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted);padding:34px;">
+      暂无自定义功能卡片。点击上方「➕ 新建功能」、「📱 手机扫码导入/编辑」或去「📡 DataValue 探针」一键生成卡片！
+    </div>`;
+  } else {
+    grid.innerHTML = shown.map(c => {
+      const ls = c.live_status || { dot: 'gray', badge: '就绪', summary: '' };
+      const pillCls = ls.dot === 'green' ? 'pill-green' : (ls.dot === 'red' ? 'pill-red' : (ls.dot === 'amber' ? 'pill-amber' : (ls.dot === 'blue' ? 'pill-blue' : '')));
+      const cardCls = ls.dot === 'green' ? 'is-on' : (ls.dot === 'amber' || ls.dot === 'red' ? 'is-warn' : '');
+      const pv = c.param_values || {};
+      const paramsHtml = (c.params || []).map(p => {
+        const val = (pv[p.key] !== undefined && pv[p.key] !== null) ? String(pv[p.key]) : String(p.default || '');
+        if (p.type === 'select' && Array.isArray(p.options) && p.options.length) {
+          const optsHtml = p.options.map(o => `
+            <button class="seg-btn ${val === String(o.value) ? 'active' : ''}" style="min-height:34px;padding:0 10px;"
+              onclick="runCustomSelect('${esc(c.id)}','${esc(p.key)}','${esc(o.value)}')">${esc(o.label || o.value)}</button>
+          `).join('');
+          return `<div style="width:100%;display:flex;flex-direction:column;gap:5px;">
+            <span style="font-size:11px;color:var(--muted);font-weight:700;">${esc(p.label || p.key)}</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">${optsHtml}</div>
+          </div>`;
+        }
+        return `<input class="c-param-inp mono" data-card="${esc(c.id)}" data-pkey="${esc(p.key)}"
+          value="${esc(val)}" placeholder="${esc(p.placeholder || p.label || p.key)}" title="${esc(p.label || p.key)}">`;
+      }).join('');
+
+      const actsHtml = (c.actions || []).map(a => {
+        const btnCls = a.style === 'primary' ? 'btn-primary' : (a.style === 'danger' ? 'btn-danger-solid' : '');
+        const locked = (c.require_park || a.require_park) && !isP;
+        return `<button class="btn btn-sm ${btnCls}" ${locked ? 'disabled' : ''}
+          onclick="runCustomAction('${esc(c.id)}','${esc(a.id)}')">${esc(a.label || '执行')}${locked ? ' (需P档)' : ''}</button>`;
+      }).join('');
+
+      const persistBtn = c.show_persist
+        ? `<button class="mini-chip ${c.persist_enabled ? 'on' : ''}" onclick="toggleCardPersist('${esc(c.id)}',${!c.persist_enabled})">⚡ 自动维持:${c.persist_enabled ? '开' : '关'}</button>`
+        : '';
+
+      return `
+        <div class="c-card ${cardCls}">
+          <div style="display:flex;flex-direction:column;gap:9px;">
+            <div class="row-top">
+              <div style="min-width:0;flex:1;">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span class="card-t">${esc(c.title)}</span>
+                  <span class="pill" style="padding:1px 7px;font-size:10.5px;">${esc(c.group || '自定义功能')}</span>
+                  ${c.require_park ? '<span class="pill pill-amber" style="padding:1px 7px;font-size:10.5px;">🅿️ P档</span>' : ''}
+                </div>
+                ${c.description ? `<div class="card-d">${esc(c.description)}</div>` : ''}
+              </div>
+              <span class="pill ${pillCls}">● ${esc(ls.badge || '就绪')}</span>
+            </div>
+            ${ls.summary ? `<div class="c-summary mono">${esc(ls.summary)}</div>` : ''}
+            ${paramsHtml ? `<div class="c-params">${paramsHtml}</div>` : ''}
+            <div class="c-actions">${actsHtml}</div>
+          </div>
+          <div class="c-foot">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${persistBtn}
+              <button class="mini-chip ${c.pin_topbar_switch ? 'on-blue' : ''}" onclick="toggleCardPin('${esc(c.id)}',${!c.pin_topbar_switch})">📌 顶栏开关${c.pin_topbar_switch ? ':已钉' : ''}</button>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="mini-chip" onclick="editCardById('${esc(c.id)}')">编辑</button>
+              <button class="mini-chip" style="color:var(--red-t);" onclick="deleteCardById('${esc(c.id)}')">删除</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  renderLastOutput(customState.last_output);
+}
+
+function renderLastOutput(lo) {
+  const pre = document.getElementById('customOutPre');
+  const pill = document.getElementById('outMetaPill');
+  if (!pre || !pill) return;
+  if (!lo) {
+    pill.textContent = '就绪';
+    pill.className = 'pill';
+    pre.textContent = '就绪。点击上方任意自定义按钮即可在此查看实时执行输出、耗时与退出码。';
+    return;
+  }
+  const ok = lo.exit_code === 0;
+  pill.textContent = `${lo.ts || ''} · ${lo.card_title || ''} / ${lo.action_label || ''} · ${ok ? 'OK' : ('RC=' + lo.exit_code)} (${lo.duration_ms || 0}ms)`;
+  pill.className = 'pill ' + (ok ? 'pill-green' : 'pill-red');
+  pre.textContent = (lo.output && lo.output.trim()) ? lo.output : '(命令已执行，无标准输出)';
+}
+
+function collectCardParamValues(cardId) {
+  const out = {};
+  document.querySelectorAll(`.c-param-inp[data-card="${cardId}"]`).forEach(el => {
+    out[el.dataset.pkey] = el.value;
+  });
+  return out;
+}
+
+async function runCustomAction(cardId, actionId) {
+  const card = (customState.cards || []).find(c => c.id === cardId);
+  if (!card) return;
+  const act = (card.actions || []).find(a => a.id === actionId) || (card.actions || [])[0];
+  if (act && act.confirm && !confirm(act.confirm)) return;
+  const pvals = collectCardParamValues(cardId);
+  showToast('正在执行：' + (act ? act.label : card.title) + '...');
+  const r = await runHelper('custom-run-b64 ' + toB64({ id: cardId, action_id: actionId, param_values: pvals }));
+  if (r && r.last_output) renderLastOutput(r.last_output);
+  showToast((r && r.message) || '执行完成');
+  await loadCustomCards();
+  refresh();
+}
+
+async function runCustomSelect(cardId, paramKey, val) {
+  const pvals = collectCardParamValues(cardId);
+  pvals[paramKey] = val;
+  const r = await runHelper('custom-run-b64 ' + toB64({ id: cardId, param_key: paramKey, param_values: pvals }));
+  if (r && r.last_output) renderLastOutput(r.last_output);
+  showToast((r && r.message) || '已切换参数');
+  await loadCustomCards();
+}
+
+async function toggleCardPersist(cardId, en) {
+  const r = await runHelper('custom-toggle-persist-b64 ' + toB64({ id: cardId, enabled: !!en }));
+  showToast((r && r.message) || '已更新');
+  loadCustomCards();
+}
+
+async function toggleCardPin(cardId, en) {
+  const r = await runHelper('custom-toggle-pin-b64 ' + toB64({ id: cardId, enabled: !!en }));
+  showToast((r && r.message) || '已更新顶栏开关');
+  loadCustomCards();
+  refresh();
+}
+
+async function deleteCardById(cardId) {
+  const c = (customState.cards || []).find(x => x.id === cardId);
+  if (!confirm(`确认删除自定义卡片「${c ? c.title : cardId}」？删除后不会自动恢复。`)) return;
+  const r = await runHelper('custom-delete-b64 ' + toB64({ id: cardId }));
+  showToast((r && r.message) || '已删除');
+  loadCustomCards();
+  refresh();
+}
+
+async function clearCustomOutput() {
+  await runHelper('custom-clear-output');
+  customState.last_output = null;
+  renderLastOutput(null);
+}
+
+async function resumeCustomPanic() {
+  const r = await runHelper('custom-resume-panic');
+  showToast((r && r.message) || '已解除安全挂起');
+  loadCustomCards();
+  refresh();
+}
+
+/* ---- Card Editor Modal ---- */
+function updateEditorCondBoxes() {
+  document.getElementById('cePersistBox').style.display = document.getElementById('ceShowPersist').checked ? 'flex' : 'none';
+  document.getElementById('ceSwitchBox').style.display = document.getElementById('cePinSwitch').checked ? 'flex' : 'none';
+}
+
+function renderCeParams() {
+  const box = document.getElementById('ceParamsList');
+  if (!ceParams.length) {
+    box.innerHTML = '<div style="font-size:11.5px;color:var(--muted);">暂无内嵌参数（可选：点击右上角添加 IP/端口输入框或分段档位选择）</div>';
+    return;
+  }
+  box.innerHTML = ceParams.map((p, i) => `
+    <div style="border:1px solid var(--border);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;">
+      <div class="grid-4" style="gap:6px;">
+        <input class="inp mono" style="min-height:34px;" value="${esc(p.key)}" placeholder="变量名 IP" onchange="ceParams[${i}].key=this.value">
+        <input class="inp" style="min-height:34px;" value="${esc(p.label)}" placeholder="显示名称" onchange="ceParams[${i}].label=this.value">
+        <select class="inp" style="min-height:34px;" onchange="ceParams[${i}].type=this.value;renderCeParams()">
+          <option value="text" ${p.type!=='select'?'selected':''}>文本框</option>
+          <option value="select" ${p.type==='select'?'selected':''}>分段档位</option>
+        </select>
+        <input class="inp mono" style="min-height:34px;" value="${esc(p.default||'')}" placeholder="默认值" onchange="ceParams[${i}].default=this.value">
+      </div>
+      ${p.type === 'select' ? `
+        <div class="grid-2" style="gap:6px;">
+          <input class="inp mono" style="min-height:34px;" value="${esc((p.options||[]).map(o=>o.value+':'+o.label).join(','))}" placeholder="选项 值:标签,值:标签" onchange="ceParams[${i}].options=this.value.split(',').map(x=>{const a=x.split(':');return {value:(a[0]||'').trim(),label:(a[1]||a[0]||'').trim()};}).filter(o=>o.value)">
+          <input class="inp mono" style="min-height:34px;" value="${esc(p.on_change_cmd||'')}" placeholder="点选档位立即执行的命令" onchange="ceParams[${i}].on_change_cmd=this.value">
+        </div>
+      ` : ''}
+      <div style="text-align:right;"><button class="btn btn-sm btn-danger" onclick="ceParams.splice(${i},1);renderCeParams()">移除参数</button></div>
+    </div>
+  `).join('');
+}
+
+function renderCeActions() {
+  const box = document.getElementById('ceActionsList');
+  box.innerHTML = ceActions.map((a, i) => `
+    <div style="border:1px solid var(--border);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;">
+      <div class="grid-4" style="gap:6px;">
+        <input class="inp" style="min-height:34px;" value="${esc(a.label)}" placeholder="按钮文字" onchange="ceActions[${i}].label=this.value">
+        <select class="inp" style="min-height:34px;" onchange="ceActions[${i}].style=this.value">
+          <option value="primary" ${a.style==='primary'?'selected':''}>蓝色主按钮</option>
+          <option value="default" ${(!a.style||a.style==='default')?'selected':''}>灰色副按钮</option>
+          <option value="danger" ${a.style==='danger'?'selected':''}>红色危险按钮</option>
+        </select>
+        <input class="inp" style="min-height:34px;grid-column:span 2;" value="${esc(a.confirm||'')}" placeholder="二次确认弹窗文案（留空直接执行）" onchange="ceActions[${i}].confirm=this.value">
+      </div>
+      <textarea class="inp mono" style="min-height:64px;" placeholder="Root Shell 命令（内置 tb_dv_get / tb_dv_set / tb_popup / tb_bg_start / tb_bg_stop）" onchange="ceActions[${i}].cmd=this.value">${esc(a.cmd||'')}</textarea>
+      ${ceActions.length > 1 ? `<div style="text-align:right;"><button class="btn btn-sm btn-danger" onclick="ceActions.splice(${i},1);renderCeActions()">移除按钮</button></div>` : ''}
+    </div>
+  `).join('');
+}
+
+function ceAddParam() { ceParams.push({ key: 'ARG1', label: '参数', type: 'text', default: '' }); renderCeParams(); }
+function ceAddAction() { if (ceActions.length >= 4) return showToast('每张卡片最多 4 个按钮'); ceActions.push({ id: 'act_' + (ceActions.length + 1), label: '执行', style: 'default', cmd: '' }); renderCeActions(); }
+
+function buildCardFromVisualForm() {
+  return {
+    id: document.getElementById('ceId').value.trim(),
+    title: document.getElementById('ceTitle').value.trim(),
+    group: document.getElementById('ceGroup').value.trim() || '自定义功能',
+    description: document.getElementById('ceDesc').value.trim(),
+    require_park: document.getElementById('ceRequirePark').checked,
+    show_persist: document.getElementById('ceShowPersist').checked,
+    pin_topbar_switch: document.getElementById('cePinSwitch').checked,
+    status_cmd: document.getElementById('ceStatusCmd').value,
+    persist_cmd: document.getElementById('cePersistCmd').value,
+    switch_on_cmd: document.getElementById('ceSwOn').value,
+    switch_off_cmd: document.getElementById('ceSwOff').value,
+    params: ceParams.filter(p => p.key && p.key.trim()),
+    actions: ceActions.filter(a => a.label && a.label.trim()).map((a, idx) => Object.assign({ id: a.id || ('act_' + (idx + 1)) }, a))
+  };
+}
+
+function loadCardIntoVisualForm(c) {
+  document.getElementById('ceId').value = c.id || '';
+  document.getElementById('ceTitle').value = c.title || '';
+  document.getElementById('ceGroup').value = c.group || '自定义功能';
+  document.getElementById('ceDesc').value = c.description || '';
+  document.getElementById('ceRequirePark').checked = !!c.require_park;
+  document.getElementById('ceShowPersist').checked = !!c.show_persist;
+  document.getElementById('cePinSwitch').checked = !!c.pin_topbar_switch;
+  document.getElementById('ceStatusCmd').value = c.status_cmd || '';
+  document.getElementById('cePersistCmd').value = c.persist_cmd || '';
+  document.getElementById('ceSwOn').value = c.switch_on_cmd || '';
+  document.getElementById('ceSwOff').value = c.switch_off_cmd || '';
+  ceParams = JSON.parse(JSON.stringify(c.params || []));
+  ceActions = JSON.parse(JSON.stringify((c.actions && c.actions.length) ? c.actions : [{ id: 'run', label: '立即执行', style: 'primary', cmd: '' }]));
+  updateEditorCondBoxes(); renderCeParams(); renderCeActions();
+}
+
+function openCardEditor(cardObj, isDraft = false) {
+  ceJsonMode = false;
+  document.getElementById('ceVisualPane').style.display = 'flex';
+  document.getElementById('ceJsonPane').style.display = 'none';
+  document.getElementById('btnToggleRawJson').textContent = '源码 JSON';
+  if (cardObj) {
+    document.getElementById('ceModalTitle').textContent = isDraft ? ('✨ 新建卡片：' + cardObj.title) : ('✏️ 编辑卡片：' + cardObj.title);
+    loadCardIntoVisualForm(cardObj);
+  } else {
+    document.getElementById('ceModalTitle').textContent = '➕ 新建自定义功能卡片';
+    applyCardTpl('simple');
+  }
+  openModal('cardEditorModal');
+}
+
+function editCardById(cardId) {
+  const c = (customState.cards || []).find(x => x.id === cardId);
+  if (c) openCardEditor(c, false);
+}
+
+function toggleEditorJsonMode() {
+  ceJsonMode = !ceJsonMode;
+  if (ceJsonMode) {
+    const obj = buildCardFromVisualForm();
+    document.getElementById('ceRawJson').value = JSON.stringify(obj, null, 2);
+    document.getElementById('ceVisualPane').style.display = 'none';
+    document.getElementById('ceJsonPane').style.display = 'flex';
+    document.getElementById('btnToggleRawJson').textContent = '返回可视化';
+  } else {
+    try {
+      const obj = JSON.parse(document.getElementById('ceRawJson').value);
+      loadCardIntoVisualForm(obj);
+    } catch (e) {
+      ceJsonMode = true;
+      return showToast('JSON 语法错误：' + e.message);
+    }
+    document.getElementById('ceVisualPane').style.display = 'flex';
+    document.getElementById('ceJsonPane').style.display = 'none';
+    document.getElementById('btnToggleRawJson').textContent = '源码 JSON';
+  }
+}
+
+function applyCardTpl(tpl) {
+  if (tpl === 'simple') {
+    loadCardIntoVisualForm({
+      id: '', title: '', group: '自定义功能', description: '',
+      require_park: false, show_persist: false, pin_topbar_switch: false,
+      status_cmd: '', persist_cmd: '', switch_on_cmd: '', switch_off_cmd: '',
+      params: [],
+      actions: [{ id: 'run', label: '立即执行', style: 'primary', cmd: 'echo "执行成功"\ntb_popup "自定义功能执行完成"' }]
+    });
+  } else if (tpl === 'dv_toggle') {
+    loadCardIntoVisualForm({
+      id: '', title: '自定义 DataValue 开关', group: '隐藏特性',
+      description: '自由读写任意车辆信号，可按需开启自动维持与顶栏开关。',
+      require_park: false, show_persist: true, pin_topbar_switch: true,
+      status_cmd: 'v=$(tb_dv_get GUI_exampleFlag)\n[ "$v" = "true" ] && echo "green|已开启|GUI_exampleFlag=$v" || echo "gray|未开启|GUI_exampleFlag=${v:-false}"',
+      persist_cmd: 'tb_dv_set GUI_exampleFlag true',
+      switch_on_cmd: 'tb_dv_set GUI_exampleFlag true',
+      switch_off_cmd: 'tb_dv_set GUI_exampleFlag false',
+      params: [],
+      actions: [
+        { id: 'on', label: '一键开启', style: 'primary', cmd: 'tb_dv_set GUI_exampleFlag true\ntb_popup "已开启"' },
+        { id: 'off', label: '关闭还原', style: 'default', cmd: 'tb_dv_set GUI_exampleFlag false\ntb_popup "已还原"' }
+      ]
+    });
+  } else if (tpl === 'dv_select') {
+    loadCardIntoVisualForm({
+      id: '', title: '多档位特性切换', group: '隐藏特性',
+      description: '卡片内直接展示多档位分段按钮，点哪档切哪档。',
+      require_park: false, show_persist: true, pin_topbar_switch: false,
+      status_cmd: 'v=$(tb_dv_get GUI_stoppingMode)\necho "blue|当前: ${v:-未知}|GUI_stoppingMode=${v:-未知}"',
+      persist_cmd: 'tb_dv_set GUI_stoppingMode "${PARAM_MODE:-Hold}"',
+      switch_on_cmd: '', switch_off_cmd: '',
+      params: [{
+        key: 'MODE', label: '停止模式档位', type: 'select', default: 'Hold',
+        options: [{ value: 'Creep', label: '缓行' }, { value: 'Hold', label: '保持' }, { value: 'Roll', label: '转动' }],
+        on_change_cmd: 'tb_dv_set GUI_stoppingMode "$PARAM_MODE"\ntb_popup "已切换为 $PARAM_MODE"'
+      }],
+      actions: [{ id: 'apply', label: '应用所选档位', style: 'primary', cmd: 'tb_dv_set GUI_stoppingMode "$PARAM_MODE"\necho "已写入 $PARAM_MODE"' }]
+    });
+  } else if (tpl === 'bg_daemon') {
+    loadCardIntoVisualForm({
+      id: '', title: '后台守护工具模板', group: '网络与抓包',
+      description: '托管常驻后台进程（如抓包/端口转发），自动显示 PID 与状态。',
+      require_park: false, show_persist: true, pin_topbar_switch: true,
+      status_cmd: 'p=$(tb_bg_running custom_job)\n[ -n "$p" ] && echo "green|运行中 PID $p|目标 ${PARAM_IP}:${PARAM_PORT}" || echo "gray|未运行|填写参数后启动"',
+      persist_cmd: 'tb_bg_running custom_job >/dev/null || tb_bg_start custom_job sleep 3600',
+      switch_on_cmd: 'tb_bg_start custom_job sleep 3600',
+      switch_off_cmd: 'tb_bg_stop custom_job',
+      params: [
+        { key: 'IP', label: '目标 IP', type: 'text', default: '172.20.10.1' },
+        { key: 'PORT', label: '端口', type: 'text', default: '4444' }
+      ],
+      actions: [
+        { id: 'start', label: '启动守护', style: 'primary', cmd: 'tb_bg_start custom_job sleep 3600\necho "已启动 PID=$(tb_bg_running custom_job) -> $PARAM_IP:$PARAM_PORT"' },
+        { id: 'stop', label: '停止', style: 'danger', cmd: 'tb_bg_stop custom_job\necho "已停止后台守护"' }
+      ]
+    });
+  }
+}
+
+async function saveCardFromEditor() {
+  let obj;
+  if (ceJsonMode) {
+    try { obj = JSON.parse(document.getElementById('ceRawJson').value); }
+    catch (e) { return showToast('JSON 语法错误：' + e.message); }
+  } else {
+    obj = buildCardFromVisualForm();
+  }
+  if (!obj.title) return showToast('请填写卡片标题');
+  if (!obj.actions || !obj.actions.length) return showToast('请至少配置 1 个动作按钮');
+  const r = await runHelper('custom-save-b64 ' + toB64(obj));
+  if (r && r.ok) {
+    closeModal('cardEditorModal');
+    showToast(r.message || '保存成功');
+    loadCustomCards();
+    refresh();
+  } else {
+    showToast((r && r.message) || '保存失败');
+  }
+}
+
+/* ---- Phone QR LAN-Drop Modal ---- */
+function renderPairQr(st) {
+  const qrEl = document.getElementById('tbQrBox');
+  const chipsEl = document.getElementById('tbPairChips');
+  const urlEl = document.getElementById('tbPairUrl');
+  const cdEl = document.getElementById('tbPairCountdown');
+  if (!st || !st.active) {
+    qrEl.innerHTML = '<span style="color:#475569;font-size:12px;">配对端口已关闭</span>';
+    chipsEl.innerHTML = '';
+    urlEl.textContent = '--';
+    cdEl.textContent = '配对端口未开启';
+    return;
+  }
+  const cands = Array.isArray(st.candidates) ? st.candidates : [];
+  if (!cands.length) {
+    qrEl.innerHTML = '<div style="color:#b45309;font-size:12px;text-align:center;line-height:1.5;max-width:200px;">未检测到热点/Wi-Fi/组网 IP<br>请让车机连接手机热点后再点重新生成</div>';
+    chipsEl.innerHTML = '';
+    urlEl.textContent = '端口 :' + (st.port || 49522) + ' 等待局域网 IP';
+    cdEl.textContent = '剩余 ' + (st.remaining_sec || 0) + ' 秒（自动关闭）';
+    return;
+  }
+  const act = cands.find(c => c.ip === pairSelectedIp) || cands[0];
+  pairSelectedIp = act.ip;
+  chipsEl.innerHTML = cands.map(c => `
+    <button class="chip ${c.ip === act.ip ? 'on' : ''}" onclick="pairSelectedIp='${esc(c.ip)}';pollQrPair()">${esc(c.label)} · ${esc(c.ip)}</button>
+  `).join('');
+  urlEl.textContent = act.url;
+  cdEl.textContent = `● 端口 :${st.port || 49522} 已就绪 · 剩余 ${st.remaining_sec || 0} 秒（手机扫码后自动续期）`;
+  if (qrEl.dataset.url !== act.url) {
+    qrEl.dataset.url = act.url;
+    try {
+      if (typeof qrcode === 'function') {
+        const qr = qrcode(0, 'M');
+        qr.addData(act.url);
+        qr.make();
+        qrEl.innerHTML = qr.createSvgTag({ scalable: true, margin: 2 });
+      } else {
+        qrEl.innerHTML = '<span style="color:#0f172a;font-size:12px;">请直接在手机浏览器输入下方地址</span>';
+      }
+    } catch (e) {
+      qrEl.innerHTML = '<span style="color:#0f172a;font-size:12px;">请直接在手机浏览器输入下方地址</span>';
+    }
+  }
+}
+
+async function openQrPairModal() {
+  openModal('qrPairModal');
+  await startQrPair();
+}
+
+async function startQrPair() {
+  pairLastSeq = -1;
+  document.getElementById('tbQrBox').dataset.url = '';
+  const r = await runHelper('pair-start');
+  if (r && r.ok) {
+    pairLastSeq = Number(r.import_seq || 0);
+    renderPairQr(r);
+    clearInterval(pairPollTimer);
+    pairPollTimer = setInterval(pollQrPair, 1800);
+  } else {
+    showToast((r && r.message) || '开启手机配对失败');
+  }
+}
+
+async function pollQrPair() {
+  if (!document.getElementById('qrPairModal').classList.contains('show')) {
+    clearInterval(pairPollTimer);
+    return;
+  }
+  const r = await runHelper('pair-status');
+  if (!r || !r.ok || !r.active) {
+    clearInterval(pairPollTimer);
+    renderPairQr({ active: false });
+    return;
+  }
+  renderPairQr(r);
+  const seq = Number(r.import_seq || 0);
+  if (pairLastSeq >= 0 && seq > pairLastSeq) {
+    pairLastSeq = seq;
+    showToast('✓ 已收到手机推送的自定义功能更新！');
+    loadCustomCards();
+    refresh();
+  }
+}
+
+async function closeQrPairModal() {
+  clearInterval(pairPollTimer);
+  closeModal('qrPairModal');
+  await runHelper('pair-stop');
+}
+
+/* ---- URL Import & Subscription Modal ---- */
+function openUrlImportModal() {
+  urlPreviewPack = null;
+  document.getElementById('urlPrevBox').style.display = 'none';
+  openModal('urlImportModal');
+}
+
+async function previewUrlOnCar() {
+  const url = document.getElementById('urlImpInput').value.trim();
+  if (!url) return showToast('请输入功能包链接');
+  showToast('正在拉取并解析链接...');
+  const r = await runHelper('custom-preview-url-b64 ' + toB64({ url }));
+  if (!r || !r.ok || !r.pack) return showToast((r && r.message) || '解析失败');
+  urlPreviewPack = r.pack;
+  document.getElementById('urlPrevBox').style.display = 'flex';
+  document.getElementById('urlPrevTitle').textContent = `${r.pack.name || '远程功能包'}（共 ${(r.pack.cards || []).length} 个功能）`;
+  document.getElementById('urlPrevList').innerHTML = (r.pack.cards || []).map((c, idx) => `
+    <label class="chk-row">
+      <input type="checkbox" class="url-prev-chk" data-idx="${idx}" checked>
+      <div style="min-width:0;flex:1;">
+        <div style="font-weight:800;">${esc(c.title || c.id)} <span class="pill" style="padding:1px 6px;font-size:10.5px;">${esc(c.group || '自定义功能')}</span></div>
+        <div style="font-size:11.5px;color:var(--muted);">${esc(c.description || '')}</div>
+      </div>
+    </label>
+  `).join('');
+  showToast(r.message || '解析成功');
+}
+
+function toggleAllUrlPrev() {
+  const bs = Array.from(document.querySelectorAll('.url-prev-chk'));
+  const allOn = bs.every(b => b.checked);
+  bs.forEach(b => b.checked = !allOn);
+}
+
+async function confirmUrlImport() {
+  if (!urlPreviewPack) return;
+  const sel = Array.from(document.querySelectorAll('.url-prev-chk'))
+    .filter(b => b.checked)
+    .map(b => urlPreviewPack.cards[Number(b.dataset.idx)]);
+  if (!sel.length) return showToast('请至少勾选 1 个功能');
+  const payload = {
+    pack_name: urlPreviewPack.name || '远程功能包',
+    source_url: urlPreviewPack.url || '',
+    subscribe: document.getElementById('urlImpSubscribe').checked,
+    cards: sel
+  };
+  const r = await runHelper('custom-import-b64 ' + toB64(payload));
+  if (r && r.ok) {
+    closeModal('urlImportModal');
+    showToast(r.message || '导入成功');
+    loadCustomCards();
+    refresh();
+  } else {
+    showToast((r && r.message) || '导入失败');
+  }
+}
+
+async function syncSubPack(url) {
+  showToast('正在同步更新订阅功能包...');
+  const r = await runHelper('custom-sync-sub-b64 ' + toB64({ url }));
+  showToast((r && r.message) || '同步完成');
+  loadCustomCards();
+}
+
+async function delSubPack(url) {
+  if (!confirm('确认取消该远程功能包订阅？（已导入的卡片会保留）')) return;
+  const r = await runHelper('custom-del-sub-b64 ' + toB64({ url }));
+  showToast((r && r.message) || '已取消订阅');
+  loadCustomCards();
+}
+
+/* ---- USB Modal ---- */
+async function openUsbModal() {
+  openModal('usbModal');
+  await scanUsbPacks();
+}
+
+async function scanUsbPacks() {
+  const box = document.getElementById('usbFileList');
+  box.innerHTML = '<div style="color:var(--muted);font-size:12px;text-align:center;padding:14px;">正在扫描 U 盘...</div>';
+  const r = await runHelper('custom-usb-scan');
+  const files = (r && r.files) || [];
+  if (!files.length) {
+    box.innerHTML = '<div style="color:var(--muted);font-size:12px;text-align:center;padding:18px;">未在 U 盘 /mnt/usb/PlaidBox_Toolbox/ 目录下找到 .json 功能包</div>';
+    return;
+  }
+  box.innerHTML = files.map(f => `
+    <div class="sub-box row">
+      <div style="min-width:0;flex:1;">
+        <div style="font-weight:800;">${esc(f.name)} <span class="pill" style="padding:1px 6px;font-size:10.5px;">${f.count} 项</span></div>
+        <div class="mono" style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;">${esc(f.path)}</div>
+      </div>
+      <button class="btn btn-sm btn-primary" onclick="importUsbPack('${esc(f.path)}')">导入</button>
+    </div>
+  `).join('');
+}
+
+async function importUsbPack(path) {
+  const r = await runHelper('custom-usb-import-b64 ' + toB64({ path }));
+  showToast((r && r.message) || '导入完成');
+  if (r && r.ok) {
+    closeModal('usbModal');
+    loadCustomCards();
+    refresh();
+  }
+}
+
+async function exportPacksToUsb() {
+  const r = await runHelper('custom-usb-export');
+  showToast((r && r.message) || '备份完成');
+  scanUsbPacks();
 }
 
 // Theme & Vehicle WS sync

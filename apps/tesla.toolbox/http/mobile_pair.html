@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>PlaidBox 工具箱 · 手机扫码工作台</title>
+<style>
+  :root {
+    --bg:#090d16; --panel:#111827; --panel2:#172133; --border:rgba(148,163,184,0.22);
+    --text:#f8fafc; --muted:#94a3b8; --accent:#3b82f6; --green:#10b981; --red:#ef4444; --amber:#f59e0b;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body {
+    margin:0; padding:0; background:var(--bg); color:var(--text); max-width:100vw; overflow-x:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;
+    padding-bottom:32px;
+  }
+  .mono { font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace; }
+  .hdr {
+    position:sticky; top:0; z-index:20; background:rgba(17,24,39,0.94); backdrop-filter:blur(12px);
+    border-bottom:1px solid var(--border); padding:14px 16px;
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+  }
+  .hdr-t { font-size:16px; font-weight:800; }
+  .hdr-s { font-size:11.5px; color:var(--muted); margin-top:2px; }
+  .pill {
+    display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border-radius:999px;
+    font-size:11.5px; font-weight:700; border:1px solid var(--border); background:var(--panel2); color:var(--muted);
+  }
+  .pill-g { background:rgba(16,185,129,0.16); border-color:rgba(16,185,129,0.45); color:#6ee7b7; }
+  .tabs {
+    display:grid; grid-template-columns:repeat(3,1fr); gap:6px; padding:12px 14px 6px;
+  }
+  .tab-btn {
+    min-height:40px; border-radius:11px; border:1px solid var(--border); background:var(--panel);
+    color:var(--muted); font-size:13px; font-weight:700; cursor:pointer;
+  }
+  .tab-btn.on { background:rgba(59,130,246,0.22); border-color:rgba(59,130,246,0.55); color:#fff; }
+  .wrap { padding:10px 14px; display:flex; flex-direction:column; gap:12px; }
+  .pane { display:none; flex-direction:column; gap:12px; }
+  .pane.on { display:flex; }
+  .card {
+    background:var(--panel); border:1px solid var(--border); border-radius:15px; padding:14px;
+    display:flex; flex-direction:column; gap:10px;
+  }
+  .card-t { font-size:14.5px; font-weight:800; }
+  .card-d { font-size:12px; color:var(--muted); line-height:1.5; }
+  .inp, textarea, select {
+    width:100%; padding:10px 12px; border-radius:11px; border:1px solid var(--border);
+    background:#060a13; color:var(--text); font-size:13.5px; outline:none;
+  }
+  .inp:focus, textarea:focus, select:focus { border-color:var(--accent); }
+  textarea { min-height:92px; resize:vertical; }
+  .btn {
+    min-height:42px; padding:0 14px; border-radius:11px; border:1px solid var(--border);
+    background:var(--panel2); color:var(--text); font-size:13.5px; font-weight:700; cursor:pointer;
+    display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  }
+  .btn-p { background:#2563eb; border-color:#3b82f6; color:#fff; }
+  .btn-g { background:#059669; border-color:#10b981; color:#fff; }
+  .btn-d { background:rgba(239,68,68,0.16); border-color:rgba(239,68,68,0.45); color:#fca5a5; }
+  .btn-sm { min-height:34px; padding:0 10px; font-size:12px; border-radius:9px; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .chk {
+    display:flex; align-items:center; gap:8px; font-size:13px; padding:9px 11px;
+    border-radius:10px; background:var(--panel2); border:1px solid var(--border);
+  }
+  .chk input { width:18px; height:18px; accent-color:#3b82f6; }
+  .preview-item {
+    display:flex; align-items:flex-start; gap:10px; padding:10px; border-radius:11px;
+    background:var(--panel2); border:1px solid var(--border);
+  }
+  .preview-item input { width:20px; height:20px; margin-top:2px; accent-color:#3b82f6; flex-shrink:0; }
+  .sub-box {
+    background:#0c1322; border:1px solid var(--border); border-radius:11px; padding:10px;
+    display:flex; flex-direction:column; gap:8px;
+  }
+  .toast {
+    display:none; position:fixed; bottom:18px; left:50%; transform:translateX(-50%); z-index:99;
+    background:#0f172a; color:#fff; border:1px solid rgba(59,130,246,0.55);
+    padding:10px 16px; border-radius:999px; font-size:13px; font-weight:700;
+    box-shadow:0 10px 30px rgba(0,0,0,0.5); max-width:92vw; text-align:center;
+  }
+  .toast.show { display:block; }
+  .lbl { font-size:12px; font-weight:700; color:var(--muted); margin-bottom:4px; display:block; }
+</style>
+</head>
+<body>
+<header class="hdr">
+  <div>
+    <div class="hdr-t">PlaidBox 工具箱 · 手机工作台</div>
+    <div class="hdr-s">局域网直连车机 · 支持 5G 代拉链接、JSON 投送与远程编卡</div>
+  </div>
+  <span id="remPill" class="pill pill-g">● 已连接</span>
+</header>
+
+<div class="tabs">
+  <button id="t-imp" class="tab-btn on" onclick="swTab('imp')">导入链接/包</button>
+  <button id="t-edit" class="tab-btn" onclick="swTab('edit')">新建/编卡片</button>
+  <button id="t-list" class="tab-btn" onclick="swTab('list')">车机卡片 (<span id="cardCnt">0</span>)</button>
+</div>
+
+<div class="wrap">
+  <!-- TAB 1: IMPORT URL / JSON -->
+  <section id="p-imp" class="pane on">
+    <div class="card">
+      <div class="card-t">🔗 粘贴功能包链接（手机 5G 自动代拉）</div>
+      <div class="card-d">支持单个卡片 JSON 或多卡片合集包链接（GitHub Raw / Gist / Cloudflare / 自建站）。即使车机未连外网，手机也会先用 5G 拉取并局域网秒推给车机。</div>
+      <input id="impUrl" class="inp mono" type="url" placeholder="https://raw.githubusercontent.com/.../pack.tbpack.json">
+      <div class="row">
+        <label class="chk" style="flex:1;min-width:180px;">
+          <input id="impSub" type="checkbox" checked>
+          <span>同时订阅该链接（车机可一键更新）</span>
+        </label>
+        <button class="btn btn-p" onclick="previewFromUrl()">解析预览</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-t">📂 选择本地文件 或 粘贴 JSON 文本</div>
+      <div class="card-d">微信群收到的 <span class="mono">.json / .tbpack.json</span> 可直接选文件导入，或粘贴 JSON 到下方。</div>
+      <input id="impFile" type="file" accept=".json,application/json,text/plain" class="inp" onchange="onFilePicked(this)">
+      <textarea id="impRaw" class="mono" placeholder='{"name":"我的功能包","cards":[...]} 或单张卡片 {...}'></textarea>
+      <button class="btn" onclick="previewFromRaw()">解析上方 JSON 文本</button>
+    </div>
+
+    <div id="previewCard" class="card" style="display:none;border-color:rgba(59,130,246,0.5);">
+      <div class="row">
+        <div>
+          <div id="prevTitle" class="card-t">待导入功能预览</div>
+          <div id="prevSub" class="card-d">勾选需要导入到车机的功能卡片</div>
+        </div>
+        <button class="btn btn-sm" onclick="toggleAllPreview()">全选 / 反选</button>
+      </div>
+      <div id="prevList" style="display:flex;flex-direction:column;gap:8px;"></div>
+      <button class="btn btn-g" onclick="confirmImportSelected()">🚀 推送所选功能到车机</button>
+    </div>
+  </section>
+
+  <!-- TAB 2: MOBILE VISUAL CARD EDITOR -->
+  <section id="p-edit" class="pane">
+    <div class="card">
+      <div class="row">
+        <div class="card-t" id="edHeader">✨ 手机端新建自定义卡片</div>
+        <button class="btn btn-sm" onclick="resetEditor()">清空新建</button>
+      </div>
+      <div class="grid2">
+        <div>
+          <label class="lbl">功能标题 *</label>
+          <input id="edTitle" class="inp" placeholder="例：解锁停止模式">
+        </div>
+        <div>
+          <label class="lbl">分组名称</label>
+          <input id="edGroup" class="inp" value="自定义功能" placeholder="隐藏特性 / 网络抓包">
+        </div>
+      </div>
+      <div class="grid2">
+        <div>
+          <label class="lbl">卡片 ID (可选，英文/数字)</label>
+          <input id="edId" class="inp mono" placeholder="留空自动生成">
+        </div>
+        <div>
+          <label class="lbl">快捷模板填充</label>
+          <select id="edTpl" onchange="applyMobileTpl(this.value)">
+            <option value="">-- 选择模板 --</option>
+            <option value="dv_toggle">DataValue 开关卡</option>
+            <option value="dv_select">DataValue 多档位卡</option>
+            <option value="bg_daemon">后台常驻服务卡 (tb_bg)</option>
+            <option value="simple_btn">单按钮 Shell 脚本卡</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="lbl">功能说明</label>
+        <input id="edDesc" class="inp" placeholder="简述该卡片用途与注意事项">
+      </div>
+
+      <label class="chk"><input id="edRequirePark" type="checkbox"><span>仅限驻车 P 档执行（行车中自动防误触锁定）</span></label>
+      <label class="chk"><input id="edShowPersist" type="checkbox" onchange="togglePersistBox()"><span>在卡片上显示「⚡ 开机/唤醒/切挡自动维持」开关</span></label>
+      <label class="chk"><input id="edPinSwitch" type="checkbox" onchange="toggleSwitchBox()"><span>📌 钉入车机顶栏「快捷开关中心」（免开 App 一键切）</span></label>
+
+      <div>
+        <label class="lbl">状态探针脚本 status_cmd（可选；输出 <span class="mono">green|徽章|摘要</span>）</label>
+        <textarea id="edStatusCmd" class="mono" style="min-height:66px;" placeholder='v=$(tb_dv_get GUI_xxx); [ "$v" = "true" ] && echo "green|已开启|当前=$v" || echo "gray|未开启|当前=$v"'></textarea>
+      </div>
+
+      <div id="persistBox" class="sub-box" style="display:none;">
+        <label class="lbl">自动维持脚本 persist_cmd（开启「自动维持」时由后台守护巡检调用）</label>
+        <textarea id="edPersistCmd" class="mono" style="min-height:60px;" placeholder="tb_dv_set GUI_xxx true"></textarea>
+      </div>
+
+      <div id="switchBox" class="sub-box" style="display:none;">
+        <label class="lbl">顶栏开关「开启」命令 switch_on_cmd（留空默认用第 1 个按钮）</label>
+        <textarea id="edSwOn" class="mono" style="min-height:52px;" placeholder="tb_dv_set GUI_xxx true"></textarea>
+        <label class="lbl">顶栏开关「关闭」命令 switch_off_cmd</label>
+        <textarea id="edSwOff" class="mono" style="min-height:52px;" placeholder="tb_dv_set GUI_xxx false"></textarea>
+      </div>
+
+      <div class="sub-box">
+        <div class="row">
+          <span class="card-t" style="font-size:13px;">内嵌参数控件（IP/端口输入框 或 多档位选择）</span>
+          <button class="btn btn-sm" onclick="addParamRow()">+ 添加参数</button>
+        </div>
+        <div id="edParamsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+
+      <div class="sub-box">
+        <div class="row">
+          <span class="card-t" style="font-size:13px;">动作按钮（1~4 个，自动注入 $TB_LIB 与 $PARAM_*）</span>
+          <button class="btn btn-sm" onclick="addActionRow()">+ 添加按钮</button>
+        </div>
+        <div id="edActionsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+
+      <div class="row" style="font-size:11.5px;color:var(--muted);">
+        <span>内置函数：<span class="mono">tb_dv_get / tb_dv_set / tb_popup / tb_bg_start / tb_bg_stop / tb_bg_running</span></span>
+      </div>
+
+      <button class="btn btn-g" onclick="saveCardToCar()">💾 同步保存到车机工具箱</button>
+    </div>
+  </section>
+
+  <!-- TAB 3: EXISTING CARDS & EXPORT -->
+  <section id="p-list" class="pane">
+    <div class="card">
+      <div class="row">
+        <div>
+          <div class="card-t">车机当前自定义功能</div>
+          <div class="card-d">可远程编辑、删除，或勾选导出为 <span class="mono">.tbpack.json</span> 发给车友</div>
+        </div>
+        <button class="btn btn-sm" onclick="loadCarCards()">刷新</button>
+      </div>
+      <div id="carCardsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+      <div class="grid2">
+        <button class="btn btn-p" onclick="downloadSelectedPack()">⬇️ 导出选中为 JSON 文件</button>
+        <button class="btn" onclick="copySelectedPack()">📋 复制选中 JSON</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const TOKEN = new URLSearchParams(location.search).get('t') || '';
+let carCards = [];
+let previewCards = [];
+let previewMeta = { name: '', url: '' };
+let edParams = [];
+let edActions = [];
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._t);
+  window._t = setTimeout(() => el.classList.remove('show'), 2800);
+}
+
+function swTab(id) {
+  ['imp','edit','list'].forEach(k => {
+    document.getElementById('t-' + k).classList.toggle('on', k === id);
+    document.getElementById('p-' + k).classList.toggle('on', k === id);
+  });
+  if (id === 'list') loadCarCards();
+}
+
+async function api(path, opts = {}) {
+  const sep = path.includes('?') ? '&' : '?';
+  const res = await fetch(path + sep + 't=' + encodeURIComponent(TOKEN), Object.assign({
+    headers: { 'Content-Type': 'application/json', 'X-TB-Token': TOKEN }
+  }, opts));
+  const rem = res.headers.get('X-TB-Remaining');
+  if (rem) document.getElementById('remPill').textContent = '● 在线 · ' + rem + 's';
+  return await res.json();
+}
+
+function normalizePack(obj, fallbackUrl = '') {
+  if (!obj || typeof obj !== 'object') throw new Error('JSON 必须是对象或数组');
+  let cards = [];
+  let name = obj.name || obj.pack_name || '导入的功能包';
+  if (Array.isArray(obj)) {
+    cards = obj;
+  } else if (Array.isArray(obj.cards)) {
+    cards = obj.cards;
+  } else if (obj.title || obj.actions) {
+    cards = [obj];
+    name = obj.title || name;
+  } else {
+    throw new Error('未在 JSON 中找到 cards 数组或有效卡片定义');
+  }
+  cards = cards.filter(c => c && typeof c === 'object' && (c.title || c.id));
+  if (!cards.length) throw new Error('功能包中没有任何有效卡片');
+  return { name, url: fallbackUrl || obj.source_url || '', cards };
+}
+
+function renderPreview(pack) {
+  previewCards = pack.cards;
+  previewMeta = { name: pack.name, url: pack.url };
+  document.getElementById('previewCard').style.display = 'flex';
+  document.getElementById('prevTitle').textContent = `${pack.name}（共 ${pack.cards.length} 项）`;
+  document.getElementById('prevSub').textContent = pack.url ? ('来源：' + pack.url) : '请勾选要推送到车机的功能';
+  document.getElementById('prevList').innerHTML = pack.cards.map((c, idx) => `
+    <label class="preview-item">
+      <input type="checkbox" class="prev-chk" data-idx="${idx}" checked>
+      <div style="min-width:0;flex:1;">
+        <div style="font-size:13.5px;font-weight:800;">${esc(c.title || c.id)} <span class="pill" style="padding:1px 7px;font-size:10.5px;">${esc(c.group || '自定义功能')}</span></div>
+        <div style="font-size:11.5px;color:var(--muted);margin-top:3px;">${esc(c.description || ('按钮数: ' + ((c.actions||[]).length)))}</div>
+      </div>
+    </label>
+  `).join('');
+}
+
+function toggleAllPreview() {
+  const boxes = Array.from(document.querySelectorAll('.prev-chk'));
+  const allOn = boxes.every(b => b.checked);
+  boxes.forEach(b => b.checked = !allOn);
+}
+
+async function previewFromUrl() {
+  const url = document.getElementById('impUrl').value.trim();
+  if (!url) return toast('请先粘贴功能包链接');
+  toast('正在通过手机网络拉取链接...');
+  try {
+    let data = null;
+    try {
+      const r = await fetch(url, { mode: 'cors' });
+      if (r.ok) data = await r.json();
+    } catch (e) {}
+    if (!data) {
+      toast('手机跨域受限，切换由车机代理拉取...');
+      const r2 = await api('/api/fetch-url', { method: 'POST', body: JSON.stringify({ url }) });
+      if (!r2.ok) return toast(r2.message || '拉取链接失败');
+      data = r2.pack || r2;
+    }
+    const pack = normalizePack(data, url);
+    renderPreview(pack);
+    toast('解析成功：发现 ' + pack.cards.length + ' 个功能');
+  } catch (e) {
+    toast('解析失败：' + e.message);
+  }
+}
+
+function onFilePicked(input) {
+  const f = input.files && input.files[0];
+  if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    document.getElementById('impRaw').value = String(rd.result || '');
+    previewFromRaw();
+  };
+  rd.readAsText(f);
+}
+
+function previewFromRaw() {
+  const raw = document.getElementById('impRaw').value.trim();
+  if (!raw) return toast('请先选择文件或粘贴 JSON');
+  try {
+    const obj = JSON.parse(raw);
+    const pack = normalizePack(obj, '');
+    renderPreview(pack);
+    toast('解析成功：发现 ' + pack.cards.length + ' 个功能');
+  } catch (e) {
+    toast('JSON 语法错误：' + e.message);
+  }
+}
+
+async function confirmImportSelected() {
+  const sel = Array.from(document.querySelectorAll('.prev-chk'))
+    .filter(b => b.checked)
+    .map(b => previewCards[Number(b.dataset.idx)]);
+  if (!sel.length) return toast('请至少勾选 1 个功能');
+  const payload = {
+    pack_name: previewMeta.name || '手机导入包',
+    source_url: previewMeta.url || '',
+    subscribe: Boolean(previewMeta.url && document.getElementById('impSub').checked),
+    cards: sel
+  };
+  const r = await api('/api/import', { method: 'POST', body: JSON.stringify(payload) });
+  if (r && r.ok) {
+    toast(r.message || ('已成功导入 ' + sel.length + ' 个功能到车机！'));
+    document.getElementById('previewCard').style.display = 'none';
+    loadCarCards();
+  } else {
+    toast((r && r.message) || '导入失败');
+  }
+}
+
+/* ---- Mobile Editor ---- */
+function togglePersistBox() {
+  document.getElementById('persistBox').style.display = document.getElementById('edShowPersist').checked ? 'flex' : 'none';
+}
+function toggleSwitchBox() {
+  document.getElementById('switchBox').style.display = document.getElementById('edPinSwitch').checked ? 'flex' : 'none';
+}
+
+function renderEdParams() {
+  const box = document.getElementById('edParamsList');
+  if (!edParams.length) {
+    box.innerHTML = '<div style="font-size:11.5px;color:var(--muted);">暂无内嵌参数（可选：点击右上角添加 IP/端口输入框或档位选择器）</div>';
+    return;
+  }
+  box.innerHTML = edParams.map((p, i) => `
+    <div style="border:1px solid var(--border);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;">
+      <div class="grid2">
+        <input class="inp mono" value="${esc(p.key)}" placeholder="变量名 如 IP" onchange="edParams[${i}].key=this.value">
+        <input class="inp" value="${esc(p.label)}" placeholder="显示名称 如 目标IP" onchange="edParams[${i}].label=this.value">
+      </div>
+      <div class="grid2">
+        <select class="inp" onchange="edParams[${i}].type=this.value;renderEdParams()">
+          <option value="text" ${p.type!=='select'?'selected':''}>文本框 (text)</option>
+          <option value="select" ${p.type==='select'?'selected':''}>分段档位 (select)</option>
+        </select>
+        <input class="inp mono" value="${esc(p.default||'')}" placeholder="默认值" onchange="edParams[${i}].default=this.value">
+      </div>
+      ${p.type === 'select' ? `
+        <input class="inp mono" value="${esc((p.options||[]).map(o=>o.value+':'+o.label).join(','))}" placeholder="选项 值:标签,值:标签 如 creep:缓行,hold:保持" onchange="edParams[${i}].options=this.value.split(',').map(x=>{const a=x.split(':');return {value:(a[0]||'').trim(),label:(a[1]||a[0]||'').trim()};}).filter(o=>o.value)">
+        <input class="inp mono" value="${esc(p.on_change_cmd||'')}" placeholder="切换档位时立即执行的命令 (可用 $PARAM_KEY)" onchange="edParams[${i}].on_change_cmd=this.value">
+      ` : ''}
+      <button class="btn btn-d btn-sm" onclick="edParams.splice(${i},1);renderEdParams()">移除此参数</button>
+    </div>
+  `).join('');
+}
+
+function renderEdActions() {
+  const box = document.getElementById('edActionsList');
+  box.innerHTML = edActions.map((a, i) => `
+    <div style="border:1px solid var(--border);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;">
+      <div class="grid2">
+        <input class="inp" value="${esc(a.label)}" placeholder="按钮文字" onchange="edActions[${i}].label=this.value">
+        <select class="inp" onchange="edActions[${i}].style=this.value">
+          <option value="primary" ${a.style==='primary'?'selected':''}>蓝色主按钮</option>
+          <option value="default" ${(!a.style||a.style==='default')?'selected':''}>灰色副按钮</option>
+          <option value="danger" ${a.style==='danger'?'selected':''}>红色危险按钮</option>
+        </select>
+      </div>
+      <textarea class="mono" style="min-height:74px;" placeholder="执行的 Root Shell 命令（可直接调用 tb_dv_set / tb_bg_start / tb_popup）" onchange="edActions[${i}].cmd=this.value">${esc(a.cmd||'')}</textarea>
+      <div class="row">
+        <input class="inp" style="flex:1;" value="${esc(a.confirm||'')}" placeholder="二次确认提示（留空直接执行）" onchange="edActions[${i}].confirm=this.value">
+        ${edActions.length > 1 ? `<button class="btn btn-d btn-sm" onclick="edActions.splice(${i},1);renderEdActions()">删按钮</button>` : ''}
+      </div>
+    </div>
+  `).join('');
+}
+
+function addParamRow() { edParams.push({ key: 'ARG1', label: '参数', type: 'text', default: '' }); renderEdParams(); }
+function addActionRow() { if (edActions.length >= 4) return toast('每张卡片最多 4 个按钮'); edActions.push({ id: 'act_' + (edActions.length + 1), label: '执行', style: 'default', cmd: '' }); renderEdActions(); }
+
+function resetEditor() {
+  document.getElementById('edHeader').textContent = '✨ 手机端新建自定义卡片';
+  document.getElementById('edId').value = '';
+  document.getElementById('edTitle').value = '';
+  document.getElementById('edGroup').value = '自定义功能';
+  document.getElementById('edDesc').value = '';
+  document.getElementById('edRequirePark').checked = false;
+  document.getElementById('edShowPersist').checked = false;
+  document.getElementById('edPinSwitch').checked = false;
+  document.getElementById('edStatusCmd').value = '';
+  document.getElementById('edPersistCmd').value = '';
+  document.getElementById('edSwOn').value = '';
+  document.getElementById('edSwOff').value = '';
+  document.getElementById('edTpl').value = '';
+  togglePersistBox(); toggleSwitchBox();
+  edParams = [];
+  edActions = [{ id: 'run', label: '立即执行', style: 'primary', cmd: 'echo "Hello Tesla!"\ntb_popup "自定义功能执行完成"' }];
+  renderEdParams(); renderEdActions();
+}
+
+function applyMobileTpl(t) {
+  if (!t) return;
+  if (t === 'dv_toggle') {
+    document.getElementById('edTitle').value = '自定义 DataValue 开关';
+    document.getElementById('edGroup').value = '隐藏特性';
+    document.getElementById('edDesc').value = '自由读写任意车辆 DataValue 信号，可选择开启自动维持与顶栏开关。';
+    document.getElementById('edShowPersist').checked = true;
+    document.getElementById('edPinSwitch').checked = true;
+    document.getElementById('edStatusCmd').value = 'v=$(tb_dv_get GUI_exampleFlag)\n[ "$v" = "true" ] && echo "green|已开启|GUI_exampleFlag=$v" || echo "gray|未开启|GUI_exampleFlag=${v:-false}"';
+    document.getElementById('edPersistCmd').value = 'tb_dv_set GUI_exampleFlag true';
+    document.getElementById('edSwOn').value = 'tb_dv_set GUI_exampleFlag true';
+    document.getElementById('edSwOff').value = 'tb_dv_set GUI_exampleFlag false';
+    edParams = [];
+    edActions = [
+      { id: 'on', label: '一键开启', style: 'primary', cmd: 'tb_dv_set GUI_exampleFlag true\ntb_popup "已开启 GUI_exampleFlag"' },
+      { id: 'off', label: '关闭还原', style: 'default', cmd: 'tb_dv_set GUI_exampleFlag false\ntb_popup "已关闭 GUI_exampleFlag"' }
+    ];
+  } else if (t === 'dv_select') {
+    document.getElementById('edTitle').value = '多档位特性切换';
+    document.getElementById('edGroup').value = '隐藏特性';
+    document.getElementById('edDesc').value = '点选分段按钮直接下发对应 DataValue 档位值。';
+    document.getElementById('edShowPersist').checked = true;
+    document.getElementById('edPinSwitch').checked = false;
+    document.getElementById('edStatusCmd').value = 'v=$(tb_dv_get GUI_stoppingMode)\necho "blue|当前: ${v:-未知}|GUI_stoppingMode=${v:-未知}"';
+    document.getElementById('edPersistCmd').value = 'tb_dv_set GUI_stoppingMode "${PARAM_MODE:-Hold}"';
+    edParams = [{
+      key: 'MODE', label: '档位', type: 'select', default: 'Hold',
+      options: [{ value: 'Creep', label: '缓行' }, { value: 'Hold', label: '保持' }, { value: 'Roll', label: '转动' }],
+      on_change_cmd: 'tb_dv_set GUI_stoppingMode "$PARAM_MODE"\ntb_popup "已切换为 $PARAM_MODE"'
+    }];
+    edActions = [{ id: 'apply', label: '应用所选档位', style: 'primary', cmd: 'tb_dv_set GUI_stoppingMode "$PARAM_MODE"\necho "已写入 $PARAM_MODE"' }];
+  } else if (t === 'bg_daemon') {
+    document.getElementById('edTitle').value = '后台守护工具模板';
+    document.getElementById('edGroup').value = '网络与抓包';
+    document.getElementById('edDesc').value = '使用 tb_bg_start 托管常驻后台进程，自动查看 PID 与日志。';
+    document.getElementById('edShowPersist').checked = true;
+    document.getElementById('edPinSwitch').checked = true;
+    document.getElementById('edStatusCmd').value = 'p=$(tb_bg_running my_job)\n[ -n "$p" ] && echo "green|运行中 PID $p|目标 ${PARAM_HOST}:${PARAM_PORT}" || echo "gray|未运行|点击下方启动"' ;
+    document.getElementById('edPersistCmd').value = 'tb_bg_running my_job >/dev/null || tb_bg_start my_job sleep 3600';
+    document.getElementById('edSwOn').value = 'tb_bg_start my_job sleep 3600';
+    document.getElementById('edSwOff').value = 'tb_bg_stop my_job';
+    edParams = [
+      { key: 'HOST', label: '目标地址', type: 'text', default: '172.20.10.1' },
+      { key: 'PORT', label: '端口', type: 'text', default: '4444' }
+    ];
+    edActions = [
+      { id: 'start', label: '启动后台', style: 'primary', cmd: 'tb_bg_start my_job sleep 3600\necho "已启动目标 $PARAM_HOST:$PARAM_PORT"' },
+      { id: 'stop', label: '停止', style: 'danger', cmd: 'tb_bg_stop my_job\necho "已停止"' }
+    ];
+  } else if (t === 'simple_btn') {
+    document.getElementById('edTitle').value = '一键快捷指令';
+    document.getElementById('edGroup').value = '系统与服务';
+    document.getElementById('edDesc').value = '最简化的单按钮 Root 脚本执行卡。';
+    document.getElementById('edShowPersist').checked = false;
+    document.getElementById('edPinSwitch').checked = false;
+    document.getElementById('edStatusCmd').value = '';
+    edParams = [];
+    edActions = [{ id: 'run', label: '立即执行', style: 'primary', cmd: 'uname -a\ntb_popup "命令执行完成"' }];
+  }
+  togglePersistBox(); toggleSwitchBox(); renderEdParams(); renderEdActions();
+}
+
+async function saveCardToCar() {
+  const title = document.getElementById('edTitle').value.trim();
+  if (!title) return toast('请填写功能标题');
+  const card = {
+    id: document.getElementById('edId').value.trim(),
+    title,
+    group: document.getElementById('edGroup').value.trim() || '自定义功能',
+    description: document.getElementById('edDesc').value.trim(),
+    require_park: document.getElementById('edRequirePark').checked,
+    show_persist: document.getElementById('edShowPersist').checked,
+    pin_topbar_switch: document.getElementById('edPinSwitch').checked,
+    status_cmd: document.getElementById('edStatusCmd').value,
+    persist_cmd: document.getElementById('edPersistCmd').value,
+    switch_on_cmd: document.getElementById('edSwOn').value,
+    switch_off_cmd: document.getElementById('edSwOff').value,
+    params: edParams.filter(p => p.key && p.key.trim()),
+    actions: edActions.filter(a => a.label && a.label.trim())
+  };
+  if (!card.actions.length) return toast('请至少保留 1 个有效动作按钮');
+  const r = await api('/api/save-card', { method: 'POST', body: JSON.stringify(card) });
+  if (r && r.ok) {
+    toast(r.message || '已同步保存到车机！');
+    loadCarCards();
+    swTab('list');
+  } else {
+    toast((r && r.message) || '保存失败');
+  }
+}
+
+async function loadCarCards() {
+  try {
+    const r = await api('/api/status');
+    carCards = (r && r.cards) ? r.cards : [];
+    document.getElementById('cardCnt').textContent = String(carCards.length);
+    const box = document.getElementById('carCardsList');
+    if (!carCards.length) {
+      box.innerHTML = '<div style="font-size:12.5px;color:var(--muted);padding:12px;text-align:center;">车机当前暂无自定义功能卡片</div>';
+      return;
+    }
+    box.innerHTML = carCards.map((c, idx) => `
+      <div class="preview-item">
+        <input type="checkbox" class="exp-chk" data-idx="${idx}" checked>
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:13.5px;font-weight:800;">${esc(c.title)}</div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${esc(c.group || '自定义功能')} · ${esc(c.id)}</div>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-sm" onclick="editCarCard(${idx})">编辑</button>
+          <button class="btn btn-d btn-sm" onclick="delCarCard('${esc(c.id)}')">删</button>
+        </div>
+      </div>
+    `).join('');
+  } catch (e) {
+    toast('读取车机卡片失败：' + e.message);
+  }
+}
+
+function editCarCard(idx) {
+  const c = carCards[idx];
+  if (!c) return;
+  document.getElementById('edHeader').textContent = '✏️ 编辑卡片：' + c.title;
+  document.getElementById('edId').value = c.id || '';
+  document.getElementById('edTitle').value = c.title || '';
+  document.getElementById('edGroup').value = c.group || '自定义功能';
+  document.getElementById('edDesc').value = c.description || '';
+  document.getElementById('edRequirePark').checked = !!c.require_park;
+  document.getElementById('edShowPersist').checked = !!c.show_persist;
+  document.getElementById('edPinSwitch').checked = !!c.pin_topbar_switch;
+  document.getElementById('edStatusCmd').value = c.status_cmd || '';
+  document.getElementById('edPersistCmd').value = c.persist_cmd || '';
+  document.getElementById('edSwOn').value = c.switch_on_cmd || '';
+  document.getElementById('edSwOff').value = c.switch_off_cmd || '';
+  edParams = JSON.parse(JSON.stringify(c.params || []));
+  edActions = JSON.parse(JSON.stringify((c.actions && c.actions.length) ? c.actions : [{ id: 'run', label: '执行', style: 'primary', cmd: '' }]));
+  togglePersistBox(); toggleSwitchBox(); renderEdParams(); renderEdActions();
+  swTab('edit');
+}
+
+async function delCarCard(id) {
+  if (!confirm('确认从车机删除该自定义卡片？')) return;
+  const r = await api('/api/delete-card', { method: 'POST', body: JSON.stringify({ id }) });
+  toast((r && r.message) || '已删除');
+  loadCarCards();
+}
+
+function buildExportObj() {
+  const sel = Array.from(document.querySelectorAll('.exp-chk'))
+    .filter(b => b.checked)
+    .map(b => {
+      const c = JSON.parse(JSON.stringify(carCards[Number(b.dataset.idx)]));
+      delete c.live_status;
+      return c;
+    });
+  if (!sel.length) { toast('请先勾选至少 1 个卡片'); return null; }
+  return {
+    schema: 'plaidbox-tbpack/v1',
+    name: sel.length === 1 ? sel[0].title : ('PlaidBox 工具箱功能包 (' + sel.length + '项)'),
+    exported_at: new Date().toISOString(),
+    cards: sel
+  };
+}
+
+function downloadSelectedPack() {
+  const obj = buildExportObj();
+  if (!obj) return;
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'plaidbox-toolbox-pack.tbpack.json';
+  a.click();
+  toast('已导出 ' + obj.cards.length + ' 个功能包');
+}
+
+function copySelectedPack() {
+  const obj = buildExportObj();
+  if (!obj) return;
+  const txt = JSON.stringify(obj, null, 2);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(() => toast('已复制 JSON 到剪贴板')).catch(() => toast('复制失败，请使用导出文件'));
+  } else {
+    toast('浏览器不支持直接复制，请点导出文件');
+  }
+}
+
+resetEditor();
+loadCarCards();
+</script>
+</body>
+</html>

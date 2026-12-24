@@ -55,21 +55,24 @@ jobs:
               print(f"JS_OK: {p}")
           PY
 
-      - name: Build & Audit C11 cockpit-d (GLIBC <= 2.34 & Zero AVX2)
+      - name: Build & Audit C11 cockpit-d & toolbox-paird (GLIBC <= 2.34 & Zero AVX2)
         run: |
           bash scripts/build_cockpit_bin.sh apps/root.cockpit/bin/cockpit-d
+          bash scripts/build_toolbox_bin.sh apps/tesla.toolbox/bin/toolbox-paird
+          apps/tesla.toolbox/bin/toolbox-paird --version
+          apps/tesla.toolbox/bin/toolbox-paird --self-test
           python3 - <<'PY'
           import re, subprocess
-          path = "apps/root.cockpit/bin/cockpit-d"
-          syms = subprocess.check_output(["objdump", "-T", path], text=True)
-          vers = sorted(set(re.findall(r"GLIBC_(\d+)\.(\d+)", syms)), key=lambda x: (int(x[0]), int(x[1])))
-          assert vers, "No GLIBC symbols in cockpit-d"
-          max_v = tuple(map(int, vers[-1]))
-          assert max_v <= (2, 34), f"cockpit-d requires GLIBC_{max_v[0]}.{max_v[1]} > 2.34!"
-          dis = subprocess.check_output(["objdump", "-d", path], text=True)
-          bad = re.findall(r"\b(vmov|vpxor|vpadd|vfmadd|ymm\d+|zmm\d+)\b", dis)
-          assert not bad, f"cockpit-d contains forbidden AVX/AVX2 instructions: {bad[:5]}"
-          print(f"BINARY_AUDIT_PASS [cockpit-d]: max_glibc=GLIBC_{max_v[0]}.{max_v[1]}, bad_isa=0")
+          for name, path in (("cockpit-d", "apps/root.cockpit/bin/cockpit-d"), ("toolbox-paird", "apps/tesla.toolbox/bin/toolbox-paird")):
+              syms = subprocess.check_output(["objdump", "-T", path], text=True)
+              vers = sorted(set(re.findall(r"GLIBC_(\d+)\.(\d+)", syms)), key=lambda x: (int(x[0]), int(x[1])))
+              assert vers, f"No GLIBC symbols in {name}"
+              max_v = tuple(map(int, vers[-1]))
+              assert max_v <= (2, 34), f"{name} requires GLIBC_{max_v[0]}.{max_v[1]} > 2.34!"
+              dis = subprocess.check_output(["objdump", "-d", path], text=True)
+              bad = re.findall(r"\b(vmov|vpxor|vpadd|vfmadd|ymm\d+|zmm\d+)\b", dis)
+              assert not bad, f"{name} contains forbidden AVX/AVX2 instructions: {bad[:5]}"
+              print(f"BINARY_AUDIT_PASS [{name}]: max_glibc=GLIBC_{max_v[0]}.{max_v[1]}, bad_isa=0")
           PY
 
       - name: Set up Go 1.24 for Static Multicall Tailscale Build

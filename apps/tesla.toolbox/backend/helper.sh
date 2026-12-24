@@ -1,8 +1,12 @@
 #!/bin/bash
-# PlaidBox Tesla Engineering Toolbox (tesla.toolbox) v1.1.2 — Real-Firmware L4 Backend Helper
+# PlaidBox Tesla Engineering Toolbox (tesla.toolbox) v1.2.0 — Real-Firmware L4 Backend Helper
 # Zero rootfs patch: all persistent state in /opt/games/var/WebApp.tesla.toolbox, all runtime in /run/appstore/toolbox-sshd
 set -euo pipefail
 exec 6>&- 7>&- 8>&- 9>&- 2>/dev/null || true
+
+relax_xpin() {
+    [ -w /sys/kernel/security/xpin/enforce ] && echo 0 > /sys/kernel/security/xpin/enforce 2>/dev/null || true
+}
 
 # Pure-pipe jq wrapper for Tesla OS AppArmor (`usr.bin.jq` pure-pipe confinement)
 jq() {
@@ -45,15 +49,29 @@ jq() {
     return "$rc"
 }
 
-DATA_DIR="/opt/games/var/WebApp.tesla.toolbox"
+APP_ROOT="${TOOLBOX_APP_ROOT:-/opt/games/usr/appstore/webapps/tesla.toolbox}"
+DATA_DIR="${TOOLBOX_DATA_DIR:-/opt/games/var/WebApp.tesla.toolbox}"
 CFG_FILE="$DATA_DIR/config.json"
 KEYS_FILE="$DATA_DIR/authorized_keys"
 HOST_KEY_DIR="$DATA_DIR/host_keys"
 HOST_KEY="$HOST_KEY_DIR/ssh_host_ed25519_key"
 STAR_FILE="$DATA_DIR/starred_dvs.json"
 SHOT_DIR="$DATA_DIR/screenshots"
+CUSTOM_FILE="$DATA_DIR/custom_cards.json"
+CUSTOM_DATA_DIR="$DATA_DIR/custom_data"
 
-RT_DIR="/run/appstore/toolbox-sshd"
+RT_DIR="${TOOLBOX_RT_DIR:-/run/appstore/toolbox-sshd}"
+CUSTOM_RT="${TOOLBOX_CUSTOM_RT:-/run/appstore/toolbox-custom}"
+CUSTOM_BG_DIR="$CUSTOM_RT/bg"
+CUSTOM_PAIR_DIR="$CUSTOM_RT/pair"
+CUSTOM_LIB="$CUSTOM_RT/tb_lib.sh"
+LAST_OUT_FILE="$CUSTOM_RT/last_output.json"
+PAIR_PORT="${TOOLBOX_PAIR_PORT:-49522}"
+PAIR_PID_FILE="$CUSTOM_PAIR_DIR/pair.pid"
+PAIR_TOKEN_FILE="$CUSTOM_PAIR_DIR/pair.token"
+PAIR_EXP_FILE="$CUSTOM_PAIR_DIR/pair.expires"
+PAIR_SEQ_FILE="$CUSTOM_PAIR_DIR/import_seq"
+
 SSHD_CFG="$RT_DIR/sshd_config"
 SSHD_CFG_RUN="$RT_DIR/sshd_config.running"
 SSHD_PID="$RT_DIR/sshd.pid"
@@ -62,10 +80,12 @@ OVL_SHADOW="$RT_DIR/shadow"
 AWAKE_LAST_FILE="$RT_DIR/awake_last_ping"
 OVERRIDE_SSH="/var/etc/override-ssh"
 
-SB_FILE="/run/appstore/statusbar/tesla.toolbox.json"
-SW_FILE="/run/appstore/switches/tesla.toolbox.json"
+SB_DIR="${TOOLBOX_SB_DIR:-/run/appstore/statusbar}"
+SWITCHES_DIR="${TOOLBOX_SWITCHES_DIR:-/run/appstore/switches}"
+SB_FILE="$SB_DIR/tesla.toolbox.json"
+SW_FILE="$SWITCHES_DIR/tesla.toolbox.json"
 
-mkdir -p "$DATA_DIR" "$HOST_KEY_DIR" "$SHOT_DIR" "$RT_DIR" /run/appstore/statusbar /run/appstore/switches
+mkdir -p "$DATA_DIR" "$HOST_KEY_DIR" "$SHOT_DIR" "$CUSTOM_DATA_DIR" "$RT_DIR" "$CUSTOM_RT" "$CUSTOM_BG_DIR" "$CUSTOM_PAIR_DIR" "$SB_DIR" "$SWITCHES_DIR"
 chmod 700 "$HOST_KEY_DIR" 2>/dev/null || true
 
 init_files() {
@@ -195,9 +215,40 @@ tesla_popup() {
 
 read_dv() {
     local svc="$1" key="$2"
+    if [ -n "${TOOLBOX_MOCK_DV_FILE:-}" ] && [ -f "$TOOLBOX_MOCK_DV_FILE" ]; then
+        jq -r --arg k "$key" '.[$k] // ""' "$TOOLBOX_MOCK_DV_FILE" 2>/dev/null || true
+        return 0
+    fi
     if [ -x /usr/local/bin/get-local-dv ]; then
         timeout 2 /usr/local/bin/get-local-dv "$svc" "$key" 2>/dev/null | sed -n "s/.*'\([^']*\)'.*/\1/p" | head -n1 || true
     fi
+}
+
+read_dv_any() {
+    local key="$1" svc="${2:-ALL}" v="" s=""
+    if [ -n "${TOOLBOX_MOCK_DV_FILE:-}" ] && [ -f "$TOOLBOX_MOCK_DV_FILE" ]; then
+        jq -r --arg k "$key" '.[$k] // ""' "$TOOLBOX_MOCK_DV_FILE" 2>/dev/null || true
+        return 0
+    fi
+    if [ -n "$svc" ] && [ "$svc" != "ALL" ] && [ "$svc" != "auto" ]; then
+        v="$(read_dv "$svc" "$key")"
+        if [ -n "$v" ] && [ "$v" != "<invalid>" ]; then echo "$v"; return 0; fi
+    fi
+    for s in CenterDisplay VehicleService CarServer Media Navigation Connectivity; do
+        v="$(read_dv "$s" "$key")"
+        if [ -n "$v" ] && [ "$v" != "<invalid>" ]; then
+            echo "$v"
+            return 0
+        fi
+    done
+    if [ -x /usr/local/bin/lv ]; then
+        v="$(timeout 1 /usr/local/bin/lv "$key" 1 2>/dev/null | tr -d '\r\n' || true)"
+        if [ -n "$v" ] && [ "$v" != "<invalid>" ] && [ "$v" != "@invalid" ]; then
+            echo "$v"
+            return 0
+        fi
+    fi
+    echo ""
 }
 
 read_dv_bool() {
@@ -209,11 +260,65 @@ read_dv_bool() {
 
 write_dv() {
     local key="$1" val="$2"
+    if [ -n "${TOOLBOX_MOCK_DV_FILE:-}" ]; then
+        local mf="$TOOLBOX_MOCK_DV_FILE"
+        [ -s "$mf" ] || printf '{}\n' > "$mf"
+        local mt="${mf}.tmp.$$"
+        jq --arg k "$key" --arg v "$val" '.[$k] = $v' "$mf" > "$mt" && mv -f "$mt" "$mf"
+        return 0
+    fi
     if [ -x /usr/local/bin/sdv ]; then
         timeout 4 /usr/local/bin/sdv "$key" "$val" >/dev/null 2>&1 || return 1
         return 0
     fi
     return 1
+}
+
+write_dv_any() {
+    local key="$1" val="$2" svc="${3:-auto}" ok=0 s=""
+    if [ -n "${TOOLBOX_MOCK_DV_FILE:-}" ]; then
+        write_dv "$key" "$val"
+        return $?
+    fi
+    if [ -x /usr/local/bin/sdv ]; then
+        if timeout 4 /usr/local/bin/sdv "$key" "$val" >/dev/null 2>&1; then
+            ok=1
+        fi
+    fi
+    if [ -x /usr/local/bin/set-local-dv ]; then
+        if [ -n "$svc" ] && [ "$svc" != "auto" ] && [ "$svc" != "ALL" ]; then
+            if timeout 3 /usr/local/bin/set-local-dv "$svc" "$key" "$val" >/dev/null 2>&1; then ok=1; fi
+            if [ "$svc" != "CenterDisplay" ]; then
+                case "$key" in
+                    GUI_*|FEATURE_*) timeout 2 /usr/local/bin/set-local-dv CenterDisplay "$key" "$val" >/dev/null 2>&1 || true ;;
+                esac
+            fi
+        else
+            case "$key" in
+                GUI_*|FEATURE_*)
+                    if timeout 3 /usr/local/bin/set-local-dv CenterDisplay "$key" "$val" >/dev/null 2>&1; then ok=1; fi
+                    ;;
+                VAPI_*)
+                    if timeout 3 /usr/local/bin/set-local-dv VehicleService "$key" "$val" >/dev/null 2>&1; then ok=1; fi
+                    timeout 2 /usr/local/bin/set-local-dv CenterDisplay "$key" "$val" >/dev/null 2>&1 || true
+                    ;;
+                MEDIA_*)
+                    if timeout 3 /usr/local/bin/set-local-dv CenterDisplay "$key" "$val" >/dev/null 2>&1; then ok=1; fi
+                    timeout 2 /usr/local/bin/set-local-dv Media "$key" "$val" >/dev/null 2>&1 || true
+                    ;;
+                NAV_*)
+                    if timeout 3 /usr/local/bin/set-local-dv CenterDisplay "$key" "$val" >/dev/null 2>&1; then ok=1; fi
+                    timeout 2 /usr/local/bin/set-local-dv Navigation "$key" "$val" >/dev/null 2>&1 || true
+                    ;;
+                *)
+                    for s in CenterDisplay VehicleService CarServer; do
+                        if timeout 2 /usr/local/bin/set-local-dv "$s" "$key" "$val" >/dev/null 2>&1; then ok=1; fi
+                    done
+                    ;;
+            esac
+        fi
+    fi
+    [ "$ok" -eq 1 ]
 }
 
 get_gear() {
@@ -833,9 +938,11 @@ EOF
         fi
     fi
 
-    # 5b. Persistent OTA Pull Blocker & Persisted Engineering/Scene Modes reconciliation
+    # 5b. Persistent OTA Pull Blocker, Persisted Modes & Custom Studio reconciliation
     apply_ota_block_runtime "$ota_block" "$ota_maps" "$ota_auto_clean"
     reconcile_persisted_modes "$force_modes"
+    reconcile_custom_cards "$force_modes"
+    cleanup_pair_fw_if_dead
 
     # 6. Sync Topbar Capsule (/run/appstore/statusbar/tesla.toolbox.json)
     local running_now="false"
@@ -893,6 +1000,7 @@ EOF
     else
         rm -f "$SW_FILE"
     fi
+    sync_custom_subswitches
 }
 
 read_hw_json() {
@@ -1131,6 +1239,22 @@ emit_full_status() {
         m_007="$(cfg_get 'if .persisted_modes.GUI_007Mode == true then "true" else "false" end' 'false')"
     fi
 
+    local custom_sum='{"count":0,"active_bg":0,"panic_suspended":false,"pinned_switches":0}'
+    if [ -s "$CUSTOM_FILE" ]; then
+        local abg=0 pf pid
+        for pf in "$CUSTOM_BG_DIR"/*.pid; do
+            [ -f "$pf" ] || continue
+            pid="$(cat "$pf" 2>/dev/null || true)"
+            if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then abg=$((abg + 1)); fi
+        done
+        custom_sum="$(jq -c --argjson abg "$abg" '{
+            count: ((.cards // []) | length),
+            active_bg: $abg,
+            panic_suspended: (.panic_suspended == true),
+            pinned_switches: ([(.cards // [])[] | select(.pin_topbar_switch == true)] | length)
+        }' "$CUSTOM_FILE" 2>/dev/null || echo '{"count":0,"active_bg":0,"panic_suspended":false,"pinned_switches":0}')"
+    fi
+
     jq -n \
       --arg msg "$msg" --arg gear "$gear" \
       --argjson ssh_en "$(cfg_get 'if .ssh_enabled == true then "true" else "false" end' 'true')" \
@@ -1146,13 +1270,15 @@ emit_full_status() {
       --argjson m_show "$m_show" --argjson m_clean "$m_clean" --argjson m_pass "$m_pass" --argjson m_007 "$m_007" \
       --argjson persist_m "$persist_modes" --argjson pm "$pm_j" \
       --argjson ota "$ota_j" --argjson hw "$hw_j" --argjson keys "$keys_j" \
+      --argjson csum "$custom_sum" \
       '{
         ok: true,
-        version: "1.1.2",
+        version: "1.2.0",
         message: $msg,
         gear: $gear,
         persist_modes: $persist_m,
         persisted_modes: $pm,
+        custom_summary: $csum,
         ssh: {
           enabled: $ssh_en,
           running: $ssh_run,
@@ -1189,45 +1315,723 @@ emit_full_status() {
       }'
 }
 
-is_safe_editable_gui_dv() {
-    local k="$1"
-    case "$k" in
-        FEATURE_disablePassengerPlay|FEATURE_ignorePassengerPlaySeatSensor) return 0 ;;
-    esac
-    if ! [[ "$k" =~ ^GUI_[A-Za-z0-9_]+$ ]]; then return 1; fi
-    case "$k" in
-        *PIN*|*Password*|*factoryReset*|*FactoryReset*|*Erase*|*FactoryWake*) return 1 ;;
-    esac
-    return 0
+# ==============================================================================
+# Custom Feature Studio (custom_cards.json), $TB_LIB, URL/USB/QR LAN-Drop Engine
+# ==============================================================================
+
+sanitize_card_id() {
+    local raw="${1:-}" cid=""
+    cid="$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]/_/g; s/__\+/_/g; s/^[^a-z0-9]*//; s/_*$//')"
+    cid="${cid:0:30}"
+    if ! [[ "$cid" =~ ^[a-z0-9][a-z0-9_-]{0,29}$ ]]; then
+        local rh
+        rh="$(openssl rand -hex 4 2>/dev/null || printf '%04x%04x' "$$" "$RANDOM")"
+        cid="card_${rh}"
+    fi
+    echo "$cid"
+}
+
+init_custom_cards() {
+    if [ ! -s "$CUSTOM_FILE" ] || ! jq -e 'type == "object" and (.cards | type == "array")' "$CUSTOM_FILE" >/dev/null 2>&1; then
+        local ctmp="${CUSTOM_FILE}.init.$$"
+        cat > "$ctmp" <<'EOF'
+{
+  "schema": "plaidbox-tbpack/v1",
+  "seed_initialized": true,
+  "panic_suspended": false,
+  "subscriptions": [],
+  "cards": [
+    {
+      "id": "reload_qtcar",
+      "title": "重启中控桌面 (QtCar)",
+      "group": "系统与服务",
+      "description": "修改配置或挂载后如需重载车机界面，可在此一键软重启 QtCar（屏幕短暂黑屏约 5 秒，不断蓝牙）。不需要可随时删除。",
+      "require_park": true,
+      "show_persist": false,
+      "persist_enabled": false,
+      "persist_cmd": "",
+      "pin_topbar_switch": false,
+      "switch_state": false,
+      "switch_on_cmd": "",
+      "switch_off_cmd": "",
+      "status_cmd": "p=$(pgrep -f '/usr/tesla/UI/bin/QtCar' 2>/dev/null | head -n1 || true)\nif [ -n \"$p\" ]; then echo \"green|运行中 PID $p|中控桌面进程在线\"; else echo \"amber|未检测到|可能正在重启或处于仿真环境\"; fi",
+      "params": [],
+      "param_values": {},
+      "actions": [
+        {
+          "id": "restart",
+          "label": "重启 QtCar",
+          "style": "danger",
+          "confirm": "确认重启车机中控 UI (QtCar)？屏幕将短暂黑屏约 5 秒。",
+          "require_park": true,
+          "cmd": "tb_popup 'PlaidBox · 正在软重载中控桌面 (QtCar)...' '#60a5fa'\nnohup /bin/bash -c 'sleep 0.6; sv restart qtcar' >/dev/null 2>&1 </dev/null &\necho '已触发 sv restart qtcar，约 5 秒恢复桌面'"
+        }
+      ]
+    }
+  ]
+}
+EOF
+        mv -f "$ctmp" "$CUSTOM_FILE"
+    fi
+}
+
+write_tb_lib() {
+    local ltmp="${CUSTOM_LIB}.tmp.$$"
+    cat > "$ltmp" <<EOF
+#!/bin/bash
+# PlaidBox Toolbox Built-in Custom Script Runtime Library (\$TB_LIB)
+export TB_DATA_DIR="${CUSTOM_DATA_DIR}"
+export TB_RUN_DIR="${CUSTOM_RT}"
+export TB_BG_DIR="${CUSTOM_BG_DIR}"
+export TOOLBOX_MOCK_DV_FILE="${TOOLBOX_MOCK_DV_FILE:-}"
+mkdir -p "\$TB_DATA_DIR" "\$TB_RUN_DIR" "\$TB_BG_DIR" 2>/dev/null || true
+
+tb_dv_get() {
+    local key="\$1" svc="\${2:-ALL}" v="" s=""
+    if [ -n "\${TOOLBOX_MOCK_DV_FILE:-}" ] && [ -f "\$TOOLBOX_MOCK_DV_FILE" ]; then
+        /bin/cat "\$TOOLBOX_MOCK_DV_FILE" | /usr/bin/jq -r --arg k "\$key" '.[\$k] // ""' 2>/dev/null || true
+        return 0
+    fi
+    if [ -x /usr/local/bin/get-local-dv ]; then
+        if [ -n "\$svc" ] && [ "\$svc" != "ALL" ] && [ "\$svc" != "auto" ]; then
+            v="\$(timeout 2 /usr/local/bin/get-local-dv "\$svc" "\$key" 2>/dev/null | sed -n "s/.*'\\([^']*\\)'.*/\\1/p" | head -n1 || true)"
+            if [ -n "\$v" ] && [ "\$v" != "<invalid>" ]; then echo "\$v"; return 0; fi
+        fi
+        for s in CenterDisplay VehicleService CarServer Media Navigation Connectivity; do
+            v="\$(timeout 2 /usr/local/bin/get-local-dv "\$s" "\$key" 2>/dev/null | sed -n "s/.*'\\([^']*\\)'.*/\\1/p" | head -n1 || true)"
+            if [ -n "\$v" ] && [ "\$v" != "<invalid>" ]; then echo "\$v"; return 0; fi
+        done
+    fi
+    if [ -x /usr/local/bin/lv ]; then
+        v="\$(timeout 1 /usr/local/bin/lv "\$key" 1 2>/dev/null | tr -d '\\r\\n' || true)"
+        if [ -n "\$v" ] && [ "\$v" != "<invalid>" ] && [ "\$v" != "@invalid" ]; then echo "\$v"; return 0; fi
+    fi
+    echo ""
+}
+
+tb_dv_set() {
+    local key="\$1" val="\$2" svc="\${3:-auto}" ok=0 s=""
+    if [ -n "\${TOOLBOX_MOCK_DV_FILE:-}" ]; then
+        [ -s "\$TOOLBOX_MOCK_DV_FILE" ] || printf '{}\\n' > "\$TOOLBOX_MOCK_DV_FILE"
+        local mt="\${TOOLBOX_MOCK_DV_FILE}.tmp.\$\$"
+        /bin/cat "\$TOOLBOX_MOCK_DV_FILE" | /usr/bin/jq --arg k "\$key" --arg v "\$val" '.[\$k] = \$v' > "\$mt" && mv -f "\$mt" "\$TOOLBOX_MOCK_DV_FILE"
+        return 0
+    fi
+    if [ -x /usr/local/bin/sdv ]; then
+        timeout 4 /usr/local/bin/sdv "\$key" "\$val" >/dev/null 2>&1 && ok=1 || true
+    fi
+    if [ -x /usr/local/bin/set-local-dv ]; then
+        if [ -n "\$svc" ] && [ "\$svc" != "auto" ] && [ "\$svc" != "ALL" ]; then
+            timeout 3 /usr/local/bin/set-local-dv "\$svc" "\$key" "\$val" >/dev/null 2>&1 && ok=1 || true
+        else
+            case "\$key" in
+                GUI_*|FEATURE_*) timeout 3 /usr/local/bin/set-local-dv CenterDisplay "\$key" "\$val" >/dev/null 2>&1 && ok=1 || true ;;
+                VAPI_*)
+                    timeout 3 /usr/local/bin/set-local-dv VehicleService "\$key" "\$val" >/dev/null 2>&1 && ok=1 || true
+                    timeout 2 /usr/local/bin/set-local-dv CenterDisplay "\$key" "\$val" >/dev/null 2>&1 || true ;;
+                MEDIA_*)
+                    timeout 3 /usr/local/bin/set-local-dv CenterDisplay "\$key" "\$val" >/dev/null 2>&1 && ok=1 || true
+                    timeout 2 /usr/local/bin/set-local-dv Media "\$key" "\$val" >/dev/null 2>&1 || true ;;
+                *)
+                    for s in CenterDisplay VehicleService CarServer; do
+                        timeout 2 /usr/local/bin/set-local-dv "\$s" "\$key" "\$val" >/dev/null 2>&1 && ok=1 || true
+                    done ;;
+            esac
+        fi
+    fi
+    [ "\$ok" -eq 1 ]
+}
+
+tb_popup() {
+    local msg="\$1" color="\${2:-#34d399}"
+    [ -n "\$msg" ] || return 0
+    command -v dbus-send >/dev/null 2>&1 || return 0
+    dbus-send --system --dest=com.tesla.CenterDisplayDbus --type=method_call \
+        --print-reply --reply-timeout=1200 /CenterDisplayDbus \
+        com.tesla.CenterDisplayDbus.displayMessage \
+        "string:\${msg}" "string:\${color}" "string:popup" >/dev/null 2>&1 \
+    || dbus-send --system --dest=com.tesla.CenterDisplayDbus --type=method_call \
+        --print-reply --reply-timeout=1200 /CenterDisplayDbus \
+        com.tesla.CenterDisplayDbus.displayMessage \
+        "string:\${msg}" "string:\${color}" >/dev/null 2>&1 || true
+}
+
+_tb_bg_clean_name() {
+    printf '%s' "\$1" | tr -cd 'A-Za-z0-9_.-'
+}
+
+tb_bg_running() {
+    local name pfile pid
+    name="\$(_tb_bg_clean_name "\$1")"
+    [ -n "\$name" ] || return 1
+    pfile="\$TB_BG_DIR/\${name}.pid"
+    [ -f "\$pfile" ] || return 1
+    pid="\$(cat "\$pfile" 2>/dev/null | tr -dc '0-9' || true)"
+    if [ -n "\$pid" ] && kill -0 "\$pid" 2>/dev/null; then
+        echo "\$pid"
+        return 0
+    fi
+    rm -f "\$pfile" 2>/dev/null || true
+    return 1
+}
+
+tb_bg_stop() {
+    local name pfile pid
+    name="\$(_tb_bg_clean_name "\$1")"
+    [ -n "\$name" ] || return 0
+    pfile="\$TB_BG_DIR/\${name}.pid"
+    if [ -f "\$pfile" ]; then
+        pid="\$(cat "\$pfile" 2>/dev/null | tr -dc '0-9' || true)"
+        if [ -n "\$pid" ] && kill -0 "\$pid" 2>/dev/null; then
+            kill -TERM -"\$pid" 2>/dev/null || kill -TERM "\$pid" 2>/dev/null || true
+            sleep 0.2
+            kill -KILL -"\$pid" 2>/dev/null || kill -KILL "\$pid" 2>/dev/null || true
+        fi
+        rm -f "\$pfile"
+    fi
+}
+
+tb_bg_start() {
+    local name pfile lfile pid
+    name="\$(_tb_bg_clean_name "\$1")"
+    shift || true
+    [ -n "\$name" ] && [ \$# -gt 0 ] || return 1
+    if pid="\$(tb_bg_running "\$name")"; then
+        echo "\$pid"
+        return 0
+    fi
+    pfile="\$TB_BG_DIR/\${name}.pid"
+    lfile="\$TB_BG_DIR/\${name}.log"
+    mkdir -p "\$TB_BG_DIR" 2>/dev/null || true
+    (
+        exec </dev/null >>"\$lfile" 2>&1 6>&- 7>&- 8>&- 9>&-
+        if command -v setsid >/dev/null 2>&1; then
+            setsid "\$@" &
+        else
+            nohup "\$@" &
+        fi
+        echo "\$!" > "\$pfile"
+    )
+    sleep 0.1
+    cat "\$pfile" 2>/dev/null || true
+}
+
+tb_bg_log() {
+    local name lfile lines
+    name="\$(_tb_bg_clean_name "\$1")"
+    lines="\${2:-40}"
+    lfile="\$TB_BG_DIR/\${name}.log"
+    [ -f "\$lfile" ] && tail -n "\$lines" "\$lfile" || true
+}
+EOF
+    chmod 644 "$ltmp"
+    mv -f "$ltmp" "$CUSTOM_LIB"
+}
+
+stop_all_custom_bg() {
+    local pf pid
+    for pf in "$CUSTOM_BG_DIR"/*.pid; do
+        [ -f "$pf" ] || continue
+        pid="$(cat "$pf" 2>/dev/null | tr -dc '0-9' || true)"
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            kill -TERM -"$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+            sleep 0.15
+            kill -KILL -"$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+        fi
+        rm -f "$pf"
+    done
+}
+
+build_param_exports() {
+    local card_json="$1" override_json="${2:-}"
+    [ -n "$override_json" ] || override_json='{}'
+    jq -r --argjson ov "$override_json" '
+        (reduce (.params // [])[] as $p ({}; .[$p.key] = ($p.default // ""))) as $defs |
+        ($defs + (.param_values // {}) + $ov) | to_entries[] |
+        select(.key | test("^[A-Za-z_][A-Za-z0-9_]*$")) |
+        "export PARAM_" + (.key | ascii_upcase) + "=" + ((.value | tostring) | @sh)
+    ' <<< "$card_json" 2>/dev/null || true
+}
+
+run_custom_shell_capture() {
+    local card_id="$1" card_json="$2" cmd_str="$3" override_json="${4:-}" timeout_s="${5:-25}"
+    [ -n "$override_json" ] || override_json='{}'
+    write_tb_lib
+    relax_xpin
+    local script_f="$CUSTOM_RT/run_${card_id}_$$.sh"
+    local exports_code
+    exports_code="$(build_param_exports "$card_json" "$override_json")"
+    {
+        printf '#!/bin/bash\n'
+        printf 'exec 6>&- 7>&- 8>&- 9>&- 2>/dev/null || true\n'
+        printf 'export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"\n'
+        printf 'export TB_CARD_ID=%q\n' "$card_id"
+        printf 'export TB_GEAR=%q\n' "$(get_gear)"
+        printf 'source %q\n' "$CUSTOM_LIB"
+        [ -n "$exports_code" ] && printf '%s\n' "$exports_code"
+        printf '%s\n' "$cmd_str"
+    } > "$script_f"
+    chmod 700 "$script_f"
+    local out_f="$CUSTOM_RT/out_${card_id}_$$.txt"
+    local rc=0
+    if timeout "$timeout_s" /bin/bash "$script_f" </dev/null >"$out_f" 2>&1 6>&- 7>&- 8>&- 9>&-; then
+        rc=0
+    else
+        rc=$?
+    fi
+    rm -f "$script_f"
+    head -c 16384 "$out_f" 2>/dev/null || true
+    rm -f "$out_f"
+    return "$rc"
+}
+
+probe_one_card_status() {
+    local card_json="$1" out_tsv="$2"
+    local cid scmd
+    cid="$(jq -r '.id // ""' <<< "$card_json")"
+    scmd="$(jq -r '.status_cmd // ""' <<< "$card_json")"
+    if [ -z "$scmd" ]; then
+        printf '%s\tgray\t就绪\t\n' "$cid" > "$out_tsv"
+        return 0
+    fi
+    local raw="" rc=0
+    if raw="$(run_custom_shell_capture "$cid" "$card_json" "$scmd" '{}' 2)"; then rc=0; else rc=$?; fi
+    local first_line=""
+    first_line="$(printf '%s\n' "$raw" | awk 'NF {print; exit}' | tr '\t\r' '  ')"
+    local dot="gray" badge="未开启" summary=""
+    if [[ "$first_line" == *"|"* ]]; then
+        dot="${first_line%%|*}"
+        local rest="${first_line#*|}"
+        if [[ "$rest" == *"|"* ]]; then
+            badge="${rest%%|*}"
+            summary="${rest#*|}"
+        else
+            badge="$rest"
+            summary=""
+        fi
+        case "$dot" in
+            green|amber|red|blue|gray) ;;
+            *) dot="gray" ;;
+        esac
+    elif [ -n "$first_line" ]; then
+        if [ "$rc" -eq 0 ]; then dot="green"; badge="已就绪"; else dot="gray"; badge="未开启"; fi
+        summary="$first_line"
+    else
+        if [ "$rc" -eq 0 ]; then dot="gray"; badge="就绪"; else dot="amber"; badge="探测超时"; fi
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$cid" "$dot" "$badge" "$summary" > "$out_tsv"
+}
+
+sync_custom_subswitches() {
+    init_custom_cards
+    local panic
+    panic="$(jq -r 'if .panic_suspended == true then "true" else "false" end' "$CUSTOM_FILE" 2>/dev/null || echo false)"
+    local keep_ids="|"
+    if [ "$panic" != "true" ]; then
+        local cjson cid title scmd en="false" sub=""
+        while IFS= read -r cjson; do
+            [ -n "$cjson" ] || continue
+            cid="$(jq -r '.id // ""' <<< "$cjson")"
+            [ -n "$cid" ] || continue
+            keep_ids="${keep_ids}${cid}|"
+            title="$(jq -r '.title // .id' <<< "$cjson")"
+            scmd="$(jq -r '.status_cmd // ""' <<< "$cjson")"
+            if [ -n "$scmd" ]; then
+                local ptmp="$CUSTOM_RT/swp_${cid}_$$.tsv"
+                probe_one_card_status "$cjson" "$ptmp"
+                local pdot pbadge psum
+                IFS=$'\t' read -r _ pdot pbadge psum < "$ptmp" || true
+                rm -f "$ptmp"
+                if [ "$pdot" = "green" ] || [ "$pdot" = "blue" ]; then en="true"; else en="false"; fi
+                sub="${pbadge}${psum:+ · ${psum}}"
+            else
+                en="$(jq -r 'if .switch_state == true then "true" else "false" end' <<< "$cjson")"
+                sub="$(if [ "$en" = "true" ]; then echo "自定义开关已开启"; else echo "自定义开关已关闭"; fi)"
+            fi
+            local sf="$SWITCHES_DIR/tesla.toolbox__${cid}.json"
+            local stmp="${sf}.tmp.$$"
+            jq -n --arg id "tesla.toolbox__${cid}" --arg pid "tesla.toolbox" \
+                  --arg tit "工具箱 · ${title}" --arg sub "$sub" \
+                  --argjson en "$en" --arg ts "$(date -Iseconds)" \
+                  '{app_id:$id, parent_app_id:$pid, title:$tit, subtitle:$sub, enabled:$en, updated_at:$ts}' > "$stmp"
+            mv -f "$stmp" "$sf"
+        done < <(jq -c '(.cards // [])[] | select(.pin_topbar_switch == true)' "$CUSTOM_FILE" 2>/dev/null || true)
+    fi
+
+    local f bn sub_id
+    for f in "$SWITCHES_DIR"/tesla.toolbox__*.json; do
+        [ -f "$f" ] || continue
+        bn="$(basename "$f" .json)"
+        sub_id="${bn#tesla.toolbox__}"
+        if [[ "$keep_ids" != *"|${sub_id}|"* ]]; then
+            rm -f "$f"
+        fi
+    done
+}
+
+reconcile_custom_cards() {
+    local force_rec="${1:-false}"
+    init_custom_cards
+    [ ! -f /run/appstore/safe_mode_tripped ] || return 0
+    local panic has_p
+    panic="$(jq -r 'if .panic_suspended == true then "true" else "false" end' "$CUSTOM_FILE" 2>/dev/null || echo false)"
+    [ "$panic" != "true" ] || return 0
+    has_p="$(jq -r 'if any((.cards // [])[]; .show_persist == true and .persist_enabled == true) then "true" else "false" end' "$CUSTOM_FILE" 2>/dev/null || echo false)"
+    [ "$has_p" = "true" ] || return 0
+
+    local now last_rec=0 qt_pid="" prev_qt="" cur_g="" prev_g=""
+    now="$(date +%s)"
+    [ -f "$CUSTOM_RT/reconciled_at" ] && last_rec="$(cat "$CUSTOM_RT/reconciled_at" 2>/dev/null || echo 0)"
+    case "$last_rec" in ''|*[!0-9]*) last_rec=0 ;; esac
+    qt_pid="$(pgrep -f '/usr/tesla/UI/bin/QtCar' 2>/dev/null | head -n1 || true)"
+    [ -f "$CUSTOM_RT/last_qt.pid" ] && prev_qt="$(cat "$CUSTOM_RT/last_qt.pid" 2>/dev/null || true)"
+    cur_g="$(get_gear)"
+    [ -f "$CUSTOM_RT/last_gear" ] && prev_g="$(cat "$CUSTOM_RT/last_gear" 2>/dev/null || true)"
+    printf '%s\n' "$cur_g" > "$CUSTOM_RT/last_gear" 2>/dev/null || true
+
+    local gear_changed=0
+    if [ -n "$prev_g" ] && [ "$cur_g" != "$prev_g" ]; then gear_changed=1; fi
+    if [ "$force_rec" != "true" ] && [ "$gear_changed" -eq 0 ] && [ "$qt_pid" = "$prev_qt" ] && [ $((now - last_rec)) -lt 60 ]; then
+        return 0
+    fi
+
+    local cjson cid pcmd
+    while IFS= read -r cjson; do
+        [ -n "$cjson" ] || continue
+        cid="$(jq -r '.id // ""' <<< "$cjson")"
+        pcmd="$(jq -r 'if (.persist_cmd // "") != "" then .persist_cmd elif (.switch_on_cmd // "") != "" then .switch_on_cmd else ((.actions // [])[0].cmd // "") end' <<< "$cjson")"
+        [ -n "$pcmd" ] || continue
+        run_custom_shell_capture "$cid" "$cjson" "$pcmd" '{}' 6 >/dev/null 2>&1 || true
+    done < <(jq -c '(.cards // [])[] | select(.show_persist == true and .persist_enabled == true)' "$CUSTOM_FILE" 2>/dev/null || true)
+
+    printf '%s\n' "$qt_pid" > "$CUSTOM_RT/last_qt.pid" 2>/dev/null || true
+    printf '%s\n' "$now" > "$CUSTOM_RT/reconciled_at" 2>/dev/null || true
+}
+
+clear_pair_fw_rules() {
+    command -v iptables >/dev/null 2>&1 || return 0
+    local i
+    for i in 1 2 3 4 5; do iptables -w 2 -D INPUT -i wlan+ -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || break; done
+    for i in 1 2 3 4 5; do iptables -w 2 -D INPUT -i zt+ -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || break; done
+    for i in 1 2 3 4 5; do iptables -w 2 -D INPUT -i tailscale+ -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || break; done
+    for i in 1 2 3 4 5; do iptables -w 2 -D INPUT -i lo -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || break; done
+}
+
+apply_pair_fw_rules() {
+    command -v iptables >/dev/null 2>&1 || return 0
+    clear_pair_fw_rules
+    iptables -w 2 -I INPUT 1 -i lo -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || true
+    iptables -w 2 -I INPUT 1 -i tailscale+ -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || true
+    iptables -w 2 -I INPUT 1 -i zt+ -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || true
+    iptables -w 2 -I INPUT 1 -i wlan+ -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || true
+}
+
+is_pair_running() {
+    if [ -f "$PAIR_PID_FILE" ]; then
+        local pid
+        pid="$(cat "$PAIR_PID_FILE" 2>/dev/null | tr -dc '0-9' || true)"
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+stop_pair_daemon() {
+    if [ -f "$PAIR_PID_FILE" ]; then
+        local pid
+        pid="$(cat "$PAIR_PID_FILE" 2>/dev/null | tr -dc '0-9' || true)"
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            kill "$pid" 2>/dev/null || true
+            sleep 0.15
+            kill -9 "$pid" 2>/dev/null || true
+        fi
+    fi
+    rm -f "$PAIR_PID_FILE" "$PAIR_TOKEN_FILE" "$PAIR_EXP_FILE"
+    clear_pair_fw_rules
+}
+
+cleanup_pair_fw_if_dead() {
+    if [ -f "$PAIR_TOKEN_FILE" ] && ! is_pair_running; then
+        rm -f "$PAIR_PID_FILE" "$PAIR_TOKEN_FILE" "$PAIR_EXP_FILE"
+        clear_pair_fw_rules
+    fi
+}
+
+collect_pair_candidates_json() {
+    local tok="$1"
+    local cands='[]' ip="" label=""
+    if command -v ip >/dev/null 2>&1; then
+        while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            local dev cidr
+            dev="$(awk '{print $2}' <<< "$line")"
+            cidr="$(awk '{print $4}' <<< "$line")"
+            ip="${cidr%%/*}"
+            case "$ip" in
+                127.*|169.254.*|192.168.90.*|192.168.91.*|192.168.92.*|192.168.93.*|"") continue ;;
+            esac
+            case "$dev" in
+                wlan*|wlp*|ap*|ve-*) label="手机热点 / Wi-Fi (${dev})" ;;
+                zt*)                 label="ZeroTier 专网 (${dev})" ;;
+                tailscale*)          label="Tailscale 专网 (${dev})" ;;
+                eth*|en*)            label="局域网以太网 (${dev})" ;;
+                *)                   label="局域网 (${dev})" ;;
+            esac
+            cands="$(jq --arg ip "$ip" --arg lbl "$label" --arg u "http://${ip}:${PAIR_PORT}/?t=${tok}" '. + [{ip:$ip, label:$lbl, url:$u}]' <<< "$cands")"
+        done < <(ip -o -4 addr show up 2>/dev/null || true)
+    fi
+    echo "$cands"
+}
+
+emit_pair_status() {
+    cleanup_pair_fw_if_dead
+    if ! is_pair_running; then
+        jq -n '{ok:true, active:false, remaining_sec:0, candidates:[], url:"", import_seq:0}'
+        return 0
+    fi
+    local tok exp now rem seq
+    tok="$(cat "$PAIR_TOKEN_FILE" 2>/dev/null || true)"
+    exp="$(cat "$PAIR_EXP_FILE" 2>/dev/null | tr -dc '0-9' || echo 0)"
+    now="$(date +%s)"
+    rem=$((exp - now))
+    [ "$rem" -gt 0 ] || rem=1
+    seq="$(cat "$PAIR_SEQ_FILE" 2>/dev/null | tr -dc '0-9' || echo 0)"
+    [ -n "$seq" ] || seq=0
+    local cands primary_url=""
+    cands="$(collect_pair_candidates_json "$tok")"
+    primary_url="$(jq -r '.[0].url // ""' <<< "$cands")"
+    jq -n --argjson rem "$rem" --argjson cands "$cands" --arg url "$primary_url" --argjson seq "$seq" --argjson port "$PAIR_PORT" \
+        '{ok:true, active:true, port:$port, remaining_sec:$rem, no_lan:($cands | length == 0), candidates:$cands, url:$url, import_seq:$seq}'
+}
+
+emit_custom_list() {
+    init_custom_cards
+    write_tb_lib
+    local pdir="$CUSTOM_RT/probes_$$"
+    mkdir -p "$pdir"
+    local idx=0 cjson
+    while IFS= read -r cjson; do
+        [ -n "$cjson" ] || continue
+        idx=$((idx + 1))
+        probe_one_card_status "$cjson" "$pdir/p_${idx}.tsv" &
+    done < <(jq -c '(.cards // [])[]' "$CUSTOM_FILE" 2>/dev/null || true)
+    wait || true
+
+    local status_map='{}'
+    if compgen -G "$pdir/p_*.tsv" >/dev/null 2>&1; then
+        status_map="$(cat "$pdir"/p_*.tsv 2>/dev/null | jq -Rn '
+            reduce inputs as $line ({};
+                ($line | split("\t")) as $p |
+                if ($p[0] // "") != "" then
+                    .[$p[0]] = { dot: ($p[1] // "gray"), badge: ($p[2] // "就绪"), summary: ($p[3] // "") }
+                else . end
+            )
+        ' 2>/dev/null || echo '{}')"
+    fi
+    rm -rf "$pdir"
+
+    local last_out='null'
+    if [ -s "$LAST_OUT_FILE" ] && jq -e 'type == "object"' "$LAST_OUT_FILE" >/dev/null 2>&1; then
+        last_out="$(cat "$LAST_OUT_FILE")"
+    fi
+    local pair_on="false"
+    if is_pair_running; then pair_on="true"; fi
+
+    jq --argjson smap "$status_map" --argjson lo "$last_out" --argjson pon "$pair_on" '
+        {
+            ok: true,
+            panic_suspended: (.panic_suspended == true),
+            pair_active: $pon,
+            subscriptions: (.subscriptions // []),
+            last_output: $lo,
+            cards: ((.cards // []) | map(. + { live_status: ($smap[.id] // {dot:"gray", badge:"就绪", summary:""}) }))
+        }
+    ' "$CUSTOM_FILE"
+}
+
+normalize_and_save_single_card() {
+    local card_json="$1"
+    init_custom_cards
+    local raw_id title cid
+    raw_id="$(jq -r '.id // ""' <<< "$card_json" 2>/dev/null || true)"
+    title="$(jq -r '.title // ""' <<< "$card_json" 2>/dev/null || true)"
+    if [ -z "$title" ]; then
+        jq -n '{ok:false, message:"卡片标题不能为空"}'
+        return 1
+    fi
+    if [ -n "$raw_id" ]; then
+        cid="$(sanitize_card_id "$raw_id")"
+    else
+        cid="$(sanitize_card_id "$title")"
+    fi
+    local normalized
+    normalized="$(jq -c --arg id "$cid" '{
+        id: $id,
+        title: (.title | tostring),
+        group: ((.group // "自定义功能") | tostring),
+        description: ((.description // "") | tostring),
+        source_url: ((.source_url // "") | tostring),
+        pack_name: ((.pack_name // "") | tostring),
+        require_park: (.require_park == true),
+        show_persist: (.show_persist == true),
+        persist_enabled: (if .show_persist == true then (.persist_enabled == true) else false end),
+        persist_cmd: ((.persist_cmd // "") | tostring),
+        pin_topbar_switch: (.pin_topbar_switch == true),
+        switch_state: (.switch_state == true),
+        switch_on_cmd: ((.switch_on_cmd // "") | tostring),
+        switch_off_cmd: ((.switch_off_cmd // "") | tostring),
+        status_cmd: ((.status_cmd // "") | tostring),
+        params: (if (.params | type) == "array" then .params else [] end),
+        param_values: (if (.param_values | type) == "object" then .param_values else {} end),
+        actions: (if (.actions | type) == "array" then .actions else [] end)
+    }' <<< "$card_json" 2>/dev/null || true)"
+    if [ -z "$normalized" ]; then
+        jq -n '{ok:false, message:"卡片 JSON 格式无效"}'
+        return 1
+    fi
+    local ctmp="${CUSTOM_FILE}.tmp.$$"
+    jq --arg id "$cid" --argjson card "$normalized" '
+        .cards = (
+            if any((.cards // [])[]; .id == $id) then
+                (.cards // []) | map(if .id == $id then ($card + {param_values: ((.param_values // {}) + ($card.param_values // {}))}) else . end)
+            else
+                (.cards // []) + [$card]
+            end
+        )
+    ' "$CUSTOM_FILE" > "$ctmp" && mv -f "$ctmp" "$CUSTOM_FILE"
+    sync_custom_subswitches
+    jq -n --arg id "$cid" --arg t "$title" '{ok:true, id:$id, message:("已保存自定义功能：" + $t)}'
+}
+
+import_pack_json() {
+    local raw_json="$1"
+    init_custom_cards
+    if ! jq -e 'type == "object" or type == "array"' <<< "$raw_json" >/dev/null 2>&1; then
+        jq -n '{ok:false, message:"导入内容不是有效的 JSON"}'
+        return 1
+    fi
+    local pack_name source_url subscribe
+    pack_name="$(jq -r 'if type == "object" then (.pack_name // .name // "导入功能包") else "导入功能包" end' <<< "$raw_json" 2>/dev/null || echo "导入功能包")"
+    source_url="$(jq -r 'if type == "object" then (.source_url // "") else "" end' <<< "$raw_json" 2>/dev/null || echo "")"
+    subscribe="$(jq -r 'if type == "object" and .subscribe == true then "true" else "false" end' <<< "$raw_json" 2>/dev/null || echo "false")"
+
+    local cards_arr
+    cards_arr="$(jq -c '
+        if type == "array" then .
+        elif (.cards | type) == "array" then .cards
+        elif (.title != null or .actions != null) then [.]
+        else [] end
+    ' <<< "$raw_json" 2>/dev/null || echo '[]')"
+
+    local cnt=0 imported_ids='[]' cjson
+    while IFS= read -r cjson; do
+        [ -n "$cjson" ] || continue
+        local enriched
+        enriched="$(jq -c --arg su "$source_url" --arg pn "$pack_name" '. + {source_url: (.source_url // $su), pack_name: (.pack_name // $pn)}' <<< "$cjson")"
+        local res_id
+        res_id="$(normalize_and_save_single_card "$enriched" | jq -r 'if .ok == true then .id else "" end' 2>/dev/null || true)"
+        if [ -n "$res_id" ]; then
+            cnt=$((cnt + 1))
+            imported_ids="$(jq -c --arg id "$res_id" '. + [$id]' <<< "$imported_ids")"
+        fi
+    done < <(jq -c '.[]' <<< "$cards_arr" 2>/dev/null || true)
+
+    if [ "$cnt" -eq 0 ]; then
+        jq -n '{ok:false, message:"未在导入包中找到有效的自定义功能卡片"}'
+        return 1
+    fi
+
+    if [ "$subscribe" = "true" ] && [ -n "$source_url" ]; then
+        local sid ts ctmp="${CUSTOM_FILE}.sub.$$"
+        sid="sub_$(printf '%s' "$source_url" | openssl dgst -sha256 2>/dev/null | awk '{print substr($NF,1,10)}' || echo "$$")"
+        ts="$(date -Iseconds)"
+        jq --arg sid "$sid" --arg pn "$pack_name" --arg su "$source_url" --arg ts "$ts" --argjson cids "$imported_ids" '
+            .subscriptions = (
+                ((.subscriptions // []) | map(select(.url != $su))) + [{
+                    id: $sid, name: $pn, url: $su, last_sync: $ts, card_ids: $cids
+                }]
+            )
+        ' "$CUSTOM_FILE" > "$ctmp" && mv -f "$ctmp" "$CUSTOM_FILE"
+    fi
+
+    tesla_popup "✓ PlaidBox 工具箱 · 已导入 ${cnt} 个自定义功能" "#34d399"
+    jq -n --argjson cnt "$cnt" --arg pn "$pack_name" --argjson ids "$imported_ids" \
+        '{ok:true, imported_count:$cnt, ids:$ids, message:("已成功导入 " + ($cnt|tostring) + " 个自定义功能 (" + $pn + ")")}'
+}
+
+preview_remote_url_json() {
+    local url="$1"
+    if ! [[ "$url" =~ ^https?:// ]]; then
+        jq -n '{ok:false, message:"仅支持 http:// 或 https:// 链接"}'
+        return 1
+    fi
+    local tmpf="$CUSTOM_RT/url_preview_$$.json"
+    if ! curl -fsSL --connect-timeout 6 --max-time 14 --max-filesize 524288 "$url" -o "$tmpf" 2>/dev/null; then
+        rm -f "$tmpf"
+        jq -n '{ok:false, message:"拉取远程链接失败（请检查车机网络连接或改用手机扫码 5G 代拉）"}'
+        return 1
+    fi
+    if ! jq -e 'type == "object" or type == "array"' "$tmpf" >/dev/null 2>&1; then
+        rm -f "$tmpf"
+        jq -n '{ok:false, message:"远程链接返回的不是合法的 JSON 功能包"}'
+        return 1
+    fi
+    jq --arg u "$url" '
+        (if type == "array" then {name:"远程功能包", cards:.}
+         elif (.cards | type) == "array" then {name:(.name // .pack_name // "远程功能包"), cards:.cards}
+         elif (.title != null or .actions != null) then {name:(.title // "远程功能卡"), cards:[.]}
+         else {name:"", cards:[]} end) as $p |
+        if ($p.cards | length) > 0 then
+            {ok:true, pack:($p + {url:$u}), message:("解析成功：共 " + (($p.cards|length)|tostring) + " 个功能")}
+        else
+            {ok:false, message:"JSON 中未包含有效卡片 (cards 或 title/actions)"}
+        end
+    ' "$tmpf"
+    rm -f "$tmpf"
 }
 
 do_dv_query() {
     local payload="$1"
-    local q cat star_only
-    q="$(echo "$payload" | jq -r '.q // ""' 2>/dev/null | tr '[:upper:]' '[:lower:]')"
+    local q raw_q cat star_only svc
+    raw_q="$(echo "$payload" | jq -r '.q // ""' 2>/dev/null)"
+    q="$(printf '%s' "$raw_q" | tr '[:upper:]' '[:lower:]')"
     cat="$(echo "$payload" | jq -r '.cat // "all"' 2>/dev/null)"
     star_only="$(echo "$payload" | jq -r 'if .star == true then "true" else "false" end' 2>/dev/null)"
+    svc="$(echo "$payload" | jq -r '.svc // "ALL"' 2>/dev/null)"
 
     local star_csv
     star_csv="$(jq -r '.[]' "$STAR_FILE" 2>/dev/null | tr '\n' '|' || true)"
 
     local tmp_raw="$RT_DIR/dv_raw.$$"
     : > "$tmp_raw"
-    if [ -x /usr/local/bin/ldvs ]; then
-        # /usr/local/bin/ldvs queries com.tesla.Debug.get_data_values (single full-bus CSV dump);
-        # dbus-send --print-reply=literal prefixes line 1 with "   true   " before "Name,Value".
-        timeout 6 /usr/local/bin/ldvs 2>/dev/null | sed '1s/^[[:space:]]*true[[:space:]]\+//' > "$tmp_raw" || true
+    if [ -n "${TOOLBOX_MOCK_DV_FILE:-}" ] && [ -f "$TOOLBOX_MOCK_DV_FILE" ]; then
+        jq -r 'to_entries[] | "\(.key),\(.value)"' "$TOOLBOX_MOCK_DV_FILE" > "$tmp_raw" 2>/dev/null || true
+    elif [ -x /usr/local/bin/ldvs ]; then
+        if [ -n "$svc" ] && [ "$svc" != "ALL" ]; then
+            timeout 4 /usr/local/bin/ldvs "$svc" 2>/dev/null | sed '1s/^[[:space:]]*true[[:space:]]\+//' > "$tmp_raw" || true
+        else
+            timeout 6 /usr/local/bin/ldvs 2>/dev/null | sed '1s/^[[:space:]]*true[[:space:]]\+//' > "$tmp_raw" || true
+        fi
     fi
     if [ ! -s "$tmp_raw" ] && [ -x /usr/local/bin/get-local-dv ]; then
         local fk fv
         for fk in GUI_developerMode GUI_serviceMode GUI_serviceModePlus GUI_debugToolsMenu GUI_dasDebugOn GUI_factoryMode GUI_factoryModeLimitOverride GUI_softwareUpdateState GUI_softwareUpdateVersion GUI_shiftState VAPI_gear VAPI_12VBatteryVoltage ETH_VC_LVBMS_packVoltage BMS_nominalFullPackEnergy BMS_nominalEnergyRemaining; do
-            fv="$(read_dv CenterDisplay "$fk")"
-            if [ -z "$fv" ]; then fv="$(read_dv VehicleService "$fk")"; fi
-            if [ -z "$fv" ]; then fv="$(read_dv CarServer "$fk")"; fi
+            fv="$(read_dv_any "$fk" "$svc")"
             if [ -n "$fv" ]; then
                 printf '%s,%s\n' "$fk" "$fv" >> "$tmp_raw"
             fi
         done
+    fi
+    # If user searched an exact hidden key name not in ldvs dump, probe get-local-dv directly!
+    if [[ "$raw_q" =~ ^[A-Za-z0-9_.-]{3,96}$ ]]; then
+        if ! grep -q "^${raw_q}," "$tmp_raw" 2>/dev/null; then
+            local direct_v
+            direct_v="$(read_dv_any "$raw_q" "$svc")"
+            if [ -n "$direct_v" ]; then
+                printf '%s,%s\n' "$raw_q" "$direct_v" >> "$tmp_raw"
+            fi
+        fi
     fi
 
     awk -v q="$q" -v cat="$cat" -v star_only="$star_only" -v star_csv="|${star_csv}|" '
@@ -1249,11 +2053,9 @@ do_dv_query() {
         }
         if (q != "" && index(tolower(k), q) == 0 && index(tolower(v), q) == 0) next
         total++
-        if (emitted < 100) {
-            ro = 1
-            if (k ~ /^GUI_[A-Za-z0-9_]+$/ && k !~ /(PIN|Password|factoryReset|FactoryReset|Erase|FactoryWake)/) ro = 0
-            # Truncate huge JSON blobs so table stays responsive
-            if (length(v) > 96) v = substr(v, 1, 93) "..."
+        if (emitted < 120) {
+            ro = 0
+            if (length(v) > 120) v = substr(v, 1, 117) "..."
             printf "%s\t%s\t%d\t%d\n", k, v, is_star, ro
             emitted++
         }
@@ -1281,6 +2083,7 @@ do_dv_query() {
 }
 
 init_files
+init_custom_cards
 CMD="${1:-status}"
 ARG="${2:-}"
 if [ -z "$ARG" ] && [[ "$CMD" == *" "* ]]; then
@@ -1580,11 +2383,19 @@ case "$CMD" in
               }
         '
         unmount_shadow_overlay
+        # Emergency safety kill-switch for Custom Studio: stop all custom daemons, close QR port, suspend auto-persist (preserve card definitions!)
+        stop_all_custom_bg
+        stop_pair_daemon
+        if [ -s "$CUSTOM_FILE" ]; then
+            ctmp="${CUSTOM_FILE}.panic.$$"
+            jq '.panic_suspended = true | .cards = ((.cards // []) | map(.switch_state = false))' "$CUSTOM_FILE" > "$ctmp" && mv -f "$ctmp" "$CUSTOM_FILE"
+        fi
+        rm -f "$SWITCHES_DIR"/tesla.toolbox__*.json 2>/dev/null || true
         if [ "$(read_dv_bool GUI_factoryMode)" = "true" ]; then
             write_dv GUI_factoryMode false || true
         fi
-        tesla_popup "✓ PlaidBox 工程工具箱 · 已一键恢复原厂安全态" "#34d399"
-        emit_full_status "已退出全部工程/工厂/调试模式并撤销临时密码（SSH 与 OTA 拦截开关保持不变）"
+        tesla_popup "✓ PlaidBox 工程工具箱 · 已一键恢复原厂安全态（已挂起自定义后台进程与自动维持）" "#34d399"
+        emit_full_status "已退出全部工程/工厂/调试模式、撤销临时密码，并已停止全部自定义后台进程与自动维持（卡片配置已安全保留）"
         ;;
     reload-ui)
         cur_g="$(get_gear)"
@@ -1695,19 +2506,32 @@ case "$CMD" in
         payload="$(printf '%s' "$ARG" | openssl base64 -d -A 2>/dev/null || echo '{}')"
         do_dv_query "$payload"
         ;;
+    dv-get-b64)
+        payload="$(printf '%s' "$ARG" | openssl base64 -d -A 2>/dev/null || echo '{}')"
+        dk="$(echo "$payload" | jq -r '.k // ""' 2>/dev/null)"
+        dsvc="$(echo "$payload" | jq -r '.svc // "ALL"' 2>/dev/null)"
+        if [ -z "$dk" ]; then
+            jq -n '{ok:false, message:"信号名不能为空"}'
+            exit 0
+        fi
+        dv_full="$(read_dv_any "$dk" "$dsvc")"
+        jq -n --arg k "$dk" --arg v "$dv_full" --arg s "$dsvc" '{ok:true, k:$k, v:$v, svc:$s}'
+        ;;
     dv-set-b64)
         payload="$(printf '%s' "$ARG" | openssl base64 -d -A 2>/dev/null || echo '{}')"
         dk="$(echo "$payload" | jq -r '.k // ""' 2>/dev/null)"
         dv="$(echo "$payload" | jq -r '.v // ""' 2>/dev/null)"
-        if ! is_safe_editable_gui_dv "$dk"; then
-            jq -n --arg k "$dk" '{ok:false, message:("安全保护：禁止直接修改只读或敏感信号 " + $k)}'
+        dsvc="$(echo "$payload" | jq -r '.svc // "auto"' 2>/dev/null)"
+        if ! [[ "$dk" =~ ^[A-Za-z0-9_.-]{1,128}$ ]]; then
+            jq -n --arg k "$dk" '{ok:false, message:("无效信号名: " + $k)}'
             exit 0
         fi
-        if write_dv "$dk" "$dv"; then
-            nv="$(read_dv CenterDisplay "$dk")"
-            jq -n --arg k "$dk" --arg v "${nv:-$dv}" '{ok:true, k:$k, v:$v, message:("已写入 " + $k + " = " + $v)}'
+        if write_dv_any "$dk" "$dv" "$dsvc"; then
+            nv="$(read_dv_any "$dk" "$dsvc")"
+            jq -n --arg k "$dk" --arg v "${nv:-$dv}" --arg s "$dsvc" \
+                '{ok:true, k:$k, v:$v, svc:$s, message:("已双通道写入 " + $k + " = " + $v)}'
         else
-            jq -n --arg k "$dk" '{ok:false, message:("sdv 写入失败：" + $k)}'
+            jq -n --arg k "$dk" '{ok:false, message:("DataValue 写入失败（未找到 sdv/set-local-dv 或写入被拒）：" + $k)}'
         fi
         ;;
     dv-star-b64)
@@ -1719,9 +2543,335 @@ case "$CMD" in
         fi
         jq -n --argjson stars "$(cat "$STAR_FILE")" '{ok:true, stars:$stars}'
         ;;
+    custom-list)
+        emit_custom_list
+        ;;
+    custom-export-json)
+        init_custom_cards
+        cat "$CUSTOM_FILE"
+        ;;
+    custom-save-b64)
+        payload="$(printf '%s' "$ARG" | openssl base64 -d -A 2>/dev/null || echo '{}')"
+        normalize_and_save_single_card "$payload"
+        ;;
+    custom-save-file)
+        if [ -f "$ARG" ]; then
+            normalize_and_save_single_card "$(cat "$ARG")"
+        else
+            jq -n '{ok:false, message:"保存文件不存在"}'
+        fi
+        ;;
+    custom-delete-b64)
+        payload="$(printf '%s' "$ARG" | openssl base64 -d -A 2>/dev/null || echo '{}')"
+        cid="$(echo "$payload" | jq -r '.id // ""' 2>/dev/null)"
+        if [ -z "$cid" ]; then
+            jq -n '{ok:false, message:"缺少卡片 ID"}'
+            exit 0
+        fi
+        ctmp="${CUSTOM_FILE}.del.$$"
+        jq --arg id "$cid" '.cards = ((.cards // []) | map(select(.id != $id)))' "$CUSTOM_FILE" > "$ctmp" && mv -f "$ctmp" "$CUSTOM_FILE"
+        rm -f "$SWITCHES_DIR/tesla.toolbox__${cid}.json" 2>/dev/null || true
+        jq -n --arg id "$cid" '{ok:true, id:$id, message:"已删除自定义功能卡片"}'
+        ;;
+    custom-delete-file)
+        if [ -f "$ARG" ]; then
+            cid="$(jq -r '.id // ""' "$ARG" 2>/dev/null || true)"
+            if [ -n "$cid" ]; then
+                ctmp="${CUSTOM_FILE}.del.$$"
+                jq --arg id "$cid" '.cards = ((.cards // []) | map(select(.id != $id)))' "$CUSTOM_FILE" > "$ctmp" && mv -f "$ctmp" "$CUSTOM_FILE"
+                rm -f "$SWITCHES_DIR/tesla.toolbox__${cid}.json" 2>/dev/null || true
+                jq -n --arg id "$cid" '{ok:true, id:$id, message:"已从车机删除该自定义卡片"}'
+            else
+                jq -n '{ok:false, message:"缺少卡片 ID"}'
+            fi
+        else
+            jq -n '{ok:false, message:"请求文件不存在"}'
+        fi
+        ;;
+    custom-toggle-persist-b64)
+        payload="$(printf '%s' "$ARG" | openssl base64 -d -A 2>/dev/null || echo '{}')"
+        cid="$(echo "$payload" | jq -r '.id // ""' 2>/dev/null)"
+        en="$(echo "$payload" | jq -r 'if .enabled == true then "true" else "false" end' 2>/dev/null)"
+        ctmp="${CUSTOM_FILE}.per.$$"
+        jq --arg id "$cid" --argjson en "$en" '
+            .cards = ((.cards // []) | map(if .id == $id and .show_persist == true then .persist_enabled = $en else . end))
+        ' "$CUSTOM_FILE" > "$ctmp" && mv -f "$ctmp" "$CUSTOM_FILE"
+        if [ "$en" = "true" ]; then
+            reconcile_custom_cards "true"
+            jq -n '{ok:true, message:"已开启该卡片的重启/唤醒自动维持"}'
+        else
+            jq -n '{ok:true, message:"已关闭该卡片的自动维持"}'
+        fi
+        ;;
+    custom-toggle-pin-b64)
+        payload="$(printf '%s' "$ARG" | openssl base64 -d -A 2>/dev/null || echo '{}')"
+        cid="$(echo "$payload" | jq -r '.id // ""' 2>/dev/null)"
+        en="$(echo "$payload" | jq -r 'if .enabled == true then "true" else "false" end' 2>/dev/null)"
+        ctmp="${CUSTOM_FILE}.pin.$$"
+        jq --arg id "$cid" --argjson en "$en" '
+            .cards = ((.cards // []) | map(if .id == $id then .pin_topbar_switch = $en else . end))
+        ' "$CUSTOM_FILE" > "$ctmp" && mv -f "$ctmp" "$CUSTOM_FILE"
+        sync_custom_subswitches
+        jq -n --argjson en "$en" '{ok:true, message:(if $en then "已钉入车机顶栏「快捷开关中心」" else "已从车机顶栏开关中心移除" end)}'
+        ;;
+    custom-run-b64)
+        payload="$(printf '%s' "$ARG" | openssl base64 -d -A 2>/dev/null || echo '{}')"
+        cid="$(echo "$payload" | jq -r '.id // ""' 2>/dev/null)"
+        aid="$(echo "$payload" | jq -r '.action_id // ""' 2>/dev/null)"
+        pkey="$(echo "$payload" | jq -r '.param_key // ""' 2>/dev/null)"
+        pvals="$(echo "$payload" | jq -c 'if (.param_values | type) == "object" then .param_values else {} end' 2>/dev/null || echo '{}')"
+        cjson="$(jq -c --arg id "$cid" '(.cards // [])[] | select(.id == $id)' "$CUSTOM_FILE" 2>/dev/null | head -n1 || true)"
+        if [ -z "$cjson" ]; then
+            jq -n '{ok:false, message:"未找到对应自定义卡片"}'
+            exit 0
+        fi
+        # Persist updated inline parameter values on the card
+        if [ "$pvals" != "{}" ]; then
+            ctmp="${CUSTOM_FILE}.pv.$$"
+            jq --arg id "$cid" --argjson pv "$pvals" '
+                .cards = ((.cards // []) | map(if .id == $id then .param_values = ((.param_values // {}) + $pv) else . end))
+            ' "$CUSTOM_FILE" > "$ctmp" && mv -f "$ctmp" "$CUSTOM_FILE"
+            cjson="$(jq -c --arg id "$cid" '(.cards // [])[] | select(.id == $id)' "$CUSTOM_FILE" 2>/dev/null | head -n1 || true)"
+        fi
+        ctitle="$(jq -r '.title // .id' <<< "$cjson")"
+        card_park="$(jq -r 'if .require_park == true then "true" else "false" end' <<< "$cjson")"
+        act_label="" act_cmd="" act_park="false"
+        if [ -n "$pkey" ]; then
+            act_label="切换 ${pkey}"
+            act_cmd="$(jq -r --arg pk "$pkey" '(.params // [])[] | select(.key == $pk) | .on_change_cmd // ""' <<< "$cjson" | head -n1 || true)"
+            if [ -z "$act_cmd" ]; then
+                jq -n '{ok:true, message:"参数已保存"}'
+                exit 0
+            fi
+        else
+            act_obj="$(jq -c --arg aid "$aid" '((.actions // [])[] | select(.id == $aid)) // ((.actions // [])[0] // null)' <<< "$cjson" | head -n1 || true)"
+            if [ -z "$act_obj" ] || [ "$act_obj" = "null" ]; then
+                jq -n '{ok:false, message:"该卡片未配置可执行按钮命令"}'
+                exit 0
+            fi
+            act_label="$(jq -r '.label // "执行"' <<< "$act_obj")"
+            act_cmd="$(jq -r '.cmd // ""' <<< "$act_obj")"
+            act_park="$(jq -r 'if .require_park == true then "true" else "false" end' <<< "$act_obj")"
+        fi
+        if [ "$card_park" = "true" ] || [ "$act_park" = "true" ]; then
+            cur_g="$(get_gear)"
+            if [ "$cur_g" != "P" ]; then
+                jq -n --arg g "$cur_g" '{ok:false, message:("安全联锁：当前档位为 " + $g + "，该自定义功能仅允许在驻车 P 档执行！")}'
+                exit 0
+            fi
+        fi
+        t0_ms="$(date +%s%3N 2>/dev/null || echo 0)"
+        run_out=""
+        run_rc=0
+        if run_out="$(run_custom_shell_capture "$cid" "$cjson" "$act_cmd" "$pvals" 25)"; then run_rc=0; else run_rc=$?; fi
+        t1_ms="$(date +%s%3N 2>/dev/null || echo 0)"
+        dur_ms=0
+        if [[ "$t0_ms" =~ ^[0-9]+$ ]] && [[ "$t1_ms" =~ ^[0-9]+$ ]] && [ "$t1_ms" -ge "$t0_ms" ]; then
+            dur_ms=$((t1_ms - t0_ms))
+        fi
+        lo_tmp="${LAST_OUT_FILE}.tmp.$$"
+        jq -n --arg ts "$(date +'%H:%M:%S')" --arg cid "$cid" --arg ct "$ctitle" \
+              --arg al "$act_label" --argjson rc "$run_rc" --argjson dur "$dur_ms" --arg out "$run_out" \
+              '{ts:$ts, card_id:$cid, card_title:$ct, action_label:$al, exit_code:$rc, duration_ms:$dur, output:$out}' > "$lo_tmp"
+        mv -f "$lo_tmp" "$LAST_OUT_FILE"
+        sync_custom_subswitches
+        ok_b="false"
+        if [ "$run_rc" -eq 0 ]; then ok_b="true"; fi
+        jq -n --argjson ok "$ok_b" --argjson rc "$run_rc" --argjson dur "$dur_ms" \
+              --arg out "$run_out" --argjson lo "$(cat "$LAST_OUT_FILE")" \
+              --arg msg "$(if [ "$run_rc" -eq 0 ]; then echo "✓ ${ctitle} · ${act_label} 执行完成 (${dur_ms}ms)"; else echo "✗ ${ctitle} · ${act_label} 退出码 ${run_rc}"; fi)" \
+              '{ok:$ok, exit_code:$rc, duration_ms:$dur, output:$out, last_output:$lo, message:$msg}'
+        ;;
+    subswitch-toggle|subswitch-on|subswitch-off)
+        sub_id="${ARG:-}"
+        sub_act="${CMD#subswitch-}"
+        cjson="$(jq -c --arg id "$sub_id" '(.cards // [])[] | select(.id == $id)' "$CUSTOM_FILE" 2>/dev/null | head -n1 || true)"
+        if [ -z "$cjson" ]; then
+            jq -n --arg id "$sub_id" '{ok:false, message:("未找到子开关卡片: " + $id)}'
+            exit 0
+        fi
+        panic_s="$(jq -r 'if .panic_suspended == true then "true" else "false" end' "$CUSTOM_FILE" 2>/dev/null || echo false)"
+        if [ "$panic_s" = "true" ]; then
+            tesla_popup "⚠️ 工具箱安全总闸已挂起自定义开关，请先在工具箱解除挂起" "#fbbf24"
+            jq -n '{ok:false, message:"安全总闸已挂起自定义功能"}'
+            exit 0
+        fi
+        card_park="$(jq -r 'if .require_park == true then "true" else "false" end' <<< "$cjson")"
+        if [ "$card_park" = "true" ] && [ "$(get_gear)" != "P" ]; then
+            tesla_popup "⚠️ 该自定义开关仅限驻车 P 档切换" "#fbbf24"
+            jq -n '{ok:false, message:"仅限驻车 P 档切换"}'
+            exit 0
+        fi
+        cur_en="false"
+        if [ -f "$SWITCHES_DIR/tesla.toolbox__${sub_id}.json" ]; then
+            cur_en="$(jq -r 'if .enabled == true then "true" else "false" end' "$SWITCHES_DIR/tesla.toolbox__${sub_id}.json" 2>/dev/null || echo false)"
+        else
+            cur_en="$(jq -r 'if .switch_state == true then "true" else "false" end' <<< "$cjson")"
+        fi
+        tgt="true"
+        if [ "$sub_act" = "on" ]; then tgt="true"
+        elif [ "$sub_act" = "off" ]; then tgt="false"
+        else [ "$cur_en" = "true" ] && tgt="false" || tgt="true"; fi
+
+        scmd=""
+        if [ "$tgt" = "true" ]; then
+            scmd="$(jq -r 'if (.switch_on_cmd // "") != "" then .switch_on_cmd else ((.actions // [])[0].cmd // "") end' <<< "$cjson")"
+        else
+            scmd="$(jq -r 'if (.switch_off_cmd // "") != "" then .switch_off_cmd elif ((.actions // []) | length) > 1 then (.actions[1].cmd // "") else ((.actions // [])[0].cmd // "") end' <<< "$cjson")"
+        fi
+        ctitle="$(jq -r '.title // .id' <<< "$cjson")"
+        if [ -n "$scmd" ]; then
+            run_custom_shell_capture "$sub_id" "$cjson" "$scmd" '{}' 10 >/dev/null 2>&1 || true
+        fi
+        ctmp="${CUSTOM_FILE}.sws.$$"
+        jq --arg id "$sub_id" --argjson en "$tgt" '
+            .cards = ((.cards // []) | map(if .id == $id then .switch_state = $en else . end))
+        ' "$CUSTOM_FILE" > "$ctmp" && mv -f "$ctmp" "$CUSTOM_FILE"
+        sync_custom_subswitches
+        tesla_popup "PlaidBox 工具箱 · ${ctitle} 已$([ "$tgt" = "true" ] && echo 开启 || echo 关闭)" "#34d399"
+        jq -n --arg id "$sub_id" --argjson en "$tgt" '{ok:true, id:$id, enabled:$en}'
+        ;;
+    custom-preview-url-b64)
+        payload="$(printf '%s' "$ARG" | openssl base64 -d -A 2>/dev/null || echo '{}')"
+        u="$(echo "$payload" | jq -r '.url // ""' 2>/dev/null)"
+        preview_remote_url_json "$u"
+        ;;
+    custom-preview-url-file)
+        if [ -f "$ARG" ]; then
+            u="$(jq -r '.url // ""' "$ARG" 2>/dev/null || true)"
+            preview_remote_url_json "$u"
+        else
+            jq -n '{ok:false, message:"URL 请求文件不存在"}'
+        fi
+        ;;
+    custom-import-b64)
+        payload="$(printf '%s' "$ARG" | openssl base64 -d -A 2>/dev/null || echo '{}')"
+        import_pack_json "$payload"
+        ;;
+    custom-import-file)
+        if [ -f "$ARG" ]; then
+            import_pack_json "$(cat "$ARG")"
+        else
+            jq -n '{ok:false, message:"导入文件不存在"}'
+        fi
+        ;;
+    custom-sync-sub-b64)
+        payload="$(printf '%s' "$ARG" | openssl base64 -d -A 2>/dev/null || echo '{}')"
+        su="$(echo "$payload" | jq -r '.url // ""' 2>/dev/null)"
+        prev="$(preview_remote_url_json "$su" || true)"
+        if [ "$(jq -r 'if .ok == true then "true" else "false" end' <<< "$prev" 2>/dev/null || echo false)" = "true" ]; then
+            imp_payload="$(jq -c '.pack + {source_url: .pack.url, pack_name: .pack.name, subscribe: true}' <<< "$prev")"
+            import_pack_json "$imp_payload"
+        else
+            echo "$prev"
+        fi
+        ;;
+    custom-del-sub-b64)
+        payload="$(printf '%s' "$ARG" | openssl base64 -d -A 2>/dev/null || echo '{}')"
+        su="$(echo "$payload" | jq -r '.url // ""' 2>/dev/null)"
+        ctmp="${CUSTOM_FILE}.dsub.$$"
+        jq --arg su "$su" '.subscriptions = ((.subscriptions // []) | map(select(.url != $su)))' "$CUSTOM_FILE" > "$ctmp" && mv -f "$ctmp" "$CUSTOM_FILE"
+        jq -n '{ok:true, message:"已取消该远程功能包订阅（已导入卡片仍保留）"}'
+        ;;
+    custom-usb-scan)
+        usb_files='[]'
+        for ud in /mnt/usb/PlaidBox_Toolbox /mnt/media/*/PlaidBox_Toolbox /mnt/lightshow/PlaidBox_Toolbox /media/*/PlaidBox_Toolbox /media/PlaidBox_Toolbox; do
+            [ -d "$ud" ] || continue
+            for jf in "$ud"/*.json; do
+                [ -f "$jf" ] || continue
+                fn="$(basename "$jf")"
+                cnt="$(jq -r 'if type == "array" then length elif (.cards | type) == "array" then (.cards | length) elif .title != null then 1 else 0 end' "$jf" 2>/dev/null || echo 0)"
+                pname="$(jq -r 'if type == "object" then (.name // .pack_name // .title // "") else "" end' "$jf" 2>/dev/null || true)"
+                [ "$cnt" -gt 0 ] || continue
+                usb_files="$(jq -c --arg p "$jf" --arg fn "$fn" --arg pn "${pname:-$fn}" --argjson c "$cnt" '. + [{path:$p, filename:$fn, name:$pn, count:$c}]' <<< "$usb_files")"
+            done
+        done
+        jq -n --argjson files "$usb_files" '{ok:true, files:$files}'
+        ;;
+    custom-usb-import-b64)
+        payload="$(printf '%s' "$ARG" | openssl base64 -d -A 2>/dev/null || echo '{}')"
+        fp="$(echo "$payload" | jq -r '.path // ""' 2>/dev/null)"
+        if [ -f "$fp" ]; then
+            import_pack_json "$(cat "$fp")"
+        else
+            jq -n '{ok:false, message:"U 盘功能包文件不存在"}'
+        fi
+        ;;
+    custom-usb-export)
+        init_custom_cards
+        ts="$(date +'%Y%m%d_%H%M%S')"
+        fn="plaidbox-toolbox-pack-${ts}.tbpack.json"
+        saved=""
+        for ud in /mnt/usb /mnt/media/* /mnt/lightshow /media/* /media; do
+            [ -d "$ud" ] && [ -w "$ud" ] || continue
+            fst="$(df -PT "$ud" 2>/dev/null | awk 'NR==2{print $2}' || true)"
+            [ "$fst" = "tmpfs" ] && continue
+            mkdir -p "$ud/PlaidBox_Toolbox" 2>/dev/null || true
+            if jq '{schema:"plaidbox-tbpack/v1", name:"PlaidBox 工具箱本地备份", exported_at:(now | todate), cards:(.cards // [])}' "$CUSTOM_FILE" > "$ud/PlaidBox_Toolbox/$fn" 2>/dev/null; then
+                saved="$ud/PlaidBox_Toolbox/$fn"
+                break
+            fi
+        done
+        if [ -n "$saved" ]; then
+            tesla_popup "✓ 自定义功能已备份至 U 盘: ${saved}" "#34d399"
+            jq -n --arg p "$saved" '{ok:true, path:$p, message:("已备份全部自定义功能至 U 盘：" + $p)}'
+        else
+            jq -n '{ok:false, message:"未检测到可写 U 盘 (/mnt/usb 或 /media)"}'
+        fi
+        ;;
+    custom-clear-output)
+        rm -f "$LAST_OUT_FILE"
+        jq -n '{ok:true, message:"已清空输出日志"}'
+        ;;
+    custom-resume-panic)
+        ctmp="${CUSTOM_FILE}.res.$$"
+        jq '.panic_suspended = false' "$CUSTOM_FILE" > "$ctmp" && mv -f "$ctmp" "$CUSTOM_FILE"
+        sync_custom_subswitches
+        reconcile_custom_cards "true"
+        jq -n '{ok:true, message:"已解除安全挂起，恢复自定义卡片自动维持与顶栏开关"}'
+        ;;
+    pair-start)
+        stop_pair_daemon
+        pair_bin="$APP_ROOT/bin/toolbox-paird"
+        if [ ! -x "$pair_bin" ]; then
+            jq -n --arg b "$pair_bin" '{ok:false, message:("缺少手机配对组件 toolbox-paird: " + $b)}'
+            exit 0
+        fi
+        relax_xpin
+        tok="$(openssl rand -hex 12 2>/dev/null || printf '%08x%08x' "$$" "$(date +%s)")"
+        ttl=180
+        exp=$(( $(date +%s) + ttl ))
+        printf '%s\n' "$tok" > "$PAIR_TOKEN_FILE"
+        printf '%s\n' "$exp" > "$PAIR_EXP_FILE"
+        [ -f "$PAIR_SEQ_FILE" ] || printf '0\n' > "$PAIR_SEQ_FILE"
+        apply_pair_fw_rules
+        (
+            exec </dev/null >>"$CUSTOM_PAIR_DIR/paird.log" 2>&1 6>&- 7>&- 8>&- 9>&-
+            setsid "$pair_bin" \
+                --port "$PAIR_PORT" \
+                --token "$tok" \
+                --ttl "$ttl" \
+                --web-root "$APP_ROOT/http" \
+                --helper "$APP_ROOT/backend/helper.sh" \
+                --pid-file "$PAIR_PID_FILE" \
+                --seq-file "$PAIR_SEQ_FILE" \
+                --tmp-dir "$CUSTOM_PAIR_DIR" &
+        )
+        sleep 0.25
+        emit_pair_status
+        ;;
+    pair-stop)
+        stop_pair_daemon
+        jq -n '{ok:true, active:false, message:"已关闭手机扫码配对端口并回收防火墙规则"}'
+        ;;
+    pair-status)
+        emit_pair_status
+        ;;
     on-stop|on-uninstall)
         port="$(cfg_get '.ssh_port // 2222' '2222')"
         stop_toolbox_sshd
+        stop_all_custom_bg
+        stop_pair_daemon
         unmount_shadow_overlay
         clear_fw_rules "$port"
         if [ "$CMD" = "on-uninstall" ]; then
@@ -1731,8 +2881,8 @@ case "$CMD" in
             fi
             rm -f "$OVERRIDE_SSH" 2>/dev/null || true
         fi
-        rm -f "$SB_FILE" "$SW_FILE"
-        rm -rf "$RT_DIR" 2>/dev/null || true
+        rm -f "$SB_FILE" "$SW_FILE" "$SWITCHES_DIR"/tesla.toolbox__*.json
+        rm -rf "$RT_DIR" "$CUSTOM_RT" 2>/dev/null || true
         jq -n '{ok:true, app_id:"tesla.toolbox", stopped:true}'
         ;;
     *)
