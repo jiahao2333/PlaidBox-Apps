@@ -131,6 +131,9 @@
 - `$TB_RUN_DIR`：临时运行目录（`/run/appstore/toolbox-custom`，重启自动清空）
 - `$TB_BG_DIR`：托管后台进程 PID 与日志目录（`/run/appstore/toolbox-custom/bg`）
 
+> [!TIP]
+> **实车 `noexec` 分区提示**：特斯拉实车的 `/opt/games/usr` 与 `/opt/games/var`（含 `$TB_DATA_DIR`）均挂载了 `noexec` 标志。如果你的自定义卡片需要执行第三方 ELF 可执行程序，请先将其拷贝到内存盘 `$TB_RUN_DIR`（`/run/appstore/toolbox-custom`，具备可执行权限）并 `chmod 755` 后再运行（纯 Shell 命令/内置工具不受影响）。
+
 ### 预置核心函数
 | 函数调用 | 作用说明 |
 | :--- | :--- |

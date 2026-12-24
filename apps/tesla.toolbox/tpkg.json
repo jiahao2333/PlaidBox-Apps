@@ -17,7 +17,7 @@
     "subtitle_off": "车主 SSH 服务已停止",
     "default_enabled": true
   },
-  "version": "1.2.0",
+  "version": "1.2.1",
   "min_store_version": "2.8.0",
   "glyph": "TB",
   "color": "linear-gradient(135deg,#e11d48,#2563eb)",
@@ -58,5 +58,5 @@
       "portrait"
     ]
   },
-  "changelog": "v1.2.0 重磅新增「自定义工坊」与全域无限制 DataValue 读写：支持模块化功能卡片（动态状态徽章、内嵌输入框/分段档位、多按钮、后台进程托管、可选显示自动维持开关、一键钉入车机顶栏开关中心）、手机扫码双向空投工作台（支持手机 5G 代拉链接、JSON 导入与手机端可视化编卡）、车机链接订阅更新与 U 盘备份、DataValue 探针彻底解除白名单限制并支持跨服务双通道强写与一键转自定义卡片，联动右上角「一键恢复原厂安全态」总闸。"
+  "changelog": "v1.2.1 修复实车 /opt/games/usr (noexec) 分区下手机扫码工作台 toolbox-paird 启动失败的问题（自动暂存至 /run/appstore 可执行内存盘运行），过滤蜂窝网卡 wwan0 CGNAT 地址并优先展示热点/ZeroTier/Tailscale 扫码地址，同时优化二维码锐利边缘与错误提示。"
 }

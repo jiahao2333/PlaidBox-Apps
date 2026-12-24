@@ -331,7 +331,7 @@
       <div>
         <div class="hdr-title">
           <span>特斯拉工程工具箱</span>
-          <span class="pill pill-blue">v1.2.0 · L4 Root</span>
+          <span class="pill pill-blue">v1.2.1 · L4 Root</span>
           <span id="hdrFwPill" class="pill mono">INFOZ · 2026.x</span>
           <span id="hdrPersistPill" class="pill pill-green">💾 开关持久化</span>
         </div>
@@ -2080,7 +2080,7 @@ function renderPairQr(st) {
         const qr = qrcode(0, 'M');
         qr.addData(act.url);
         qr.make();
-        qrEl.innerHTML = qr.createSvgTag({ scalable: true, margin: 2 });
+        qrEl.innerHTML = qr.createSvgTag(4, 12).replace('<svg ', '<svg shape-rendering="crispEdges" ');
       } else {
         qrEl.innerHTML = '<span style="color:#0f172a;font-size:12px;">请直接在手机浏览器输入下方地址</span>';
       }
@@ -2097,7 +2097,15 @@ async function openQrPairModal() {
 
 async function startQrPair() {
   pairLastSeq = -1;
-  document.getElementById('tbQrBox').dataset.url = '';
+  const qrEl = document.getElementById('tbQrBox');
+  const chipsEl = document.getElementById('tbPairChips');
+  const urlEl = document.getElementById('tbPairUrl');
+  const cdEl = document.getElementById('tbPairCountdown');
+  qrEl.dataset.url = '';
+  qrEl.innerHTML = '<span style="color:#475569;font-size:12px;">正在启动安全配对端口...</span>';
+  chipsEl.innerHTML = '';
+  urlEl.textContent = '--';
+  cdEl.textContent = '等待配对...';
   const r = await runHelper('pair-start');
   if (r && r.ok) {
     pairLastSeq = Number(r.import_seq || 0);
@@ -2105,7 +2113,11 @@ async function startQrPair() {
     clearInterval(pairPollTimer);
     pairPollTimer = setInterval(pollQrPair, 1800);
   } else {
-    showToast((r && r.message) || '开启手机配对失败');
+    const msg = (r && r.message) || '开启手机配对失败';
+    qrEl.innerHTML = `<div style="color:#b91c1c;font-size:12px;text-align:center;line-height:1.5;max-width:200px;padding:8px;">${esc(msg)}<br><span style="color:#64748b;">请点右下角「重新生成二维码」重试</span></div>`;
+    urlEl.textContent = '启动失败';
+    cdEl.textContent = msg;
+    showToast(msg);
   }
 }
 

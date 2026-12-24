@@ -1,5 +1,5 @@
 /*
- * toolbox-paird v1.2.0 — Zero-Dependency C11 Temporary Phone QR LAN-Drop Studio Server
+ * toolbox-paird v1.2.1 — Zero-Dependency C11 Temporary Phone QR LAN-Drop Studio Server
  *                        for PlaidBox Tesla Engineering Toolbox (tesla.toolbox)
  *
  * Pure C11 + POSIX sockets. Zero Python / external runtime dependencies.
@@ -33,7 +33,7 @@
 #include <unistd.h>
 
 #ifndef TOOLBOX_PAIRD_VERSION
-#define TOOLBOX_PAIRD_VERSION "1.2.0"
+#define TOOLBOX_PAIRD_VERSION "1.2.1"
 #endif
 
 #define MAX_HDR_BYTES   16384
@@ -494,7 +494,7 @@ static void handle_client(int cfd, const char *token, const char *web_root,
                 int rc = run_helper_cmd(helper, hcmd, tmpf, out, MAX_OUT_BYTES);
                 unlink(tmpf);
                 if (rc == 0 && out[0] == '{') {
-                    if (should_bump && strstr(out, "\"ok\":true") != NULL) {
+                    if (should_bump && (strstr(out, "\"ok\":true") != NULL || strstr(out, "\"ok\": true") != NULL)) {
                         bump_seq_file(seq_file);
                     }
                     send_json(cfd, 200, "OK", out, rem);

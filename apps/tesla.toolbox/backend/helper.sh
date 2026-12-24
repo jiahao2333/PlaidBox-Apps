@@ -1,5 +1,5 @@
 #!/bin/bash
-# PlaidBox Tesla Engineering Toolbox (tesla.toolbox) v1.2.0 — Real-Firmware L4 Backend Helper
+# PlaidBox Tesla Engineering Toolbox (tesla.toolbox) v1.2.1 — Real-Firmware L4 Backend Helper
 # Zero rootfs patch: all persistent state in /opt/games/var/WebApp.tesla.toolbox, all runtime in /run/appstore/toolbox-sshd
 set -euo pipefail
 exec 6>&- 7>&- 8>&- 9>&- 2>/dev/null || true
@@ -64,6 +64,8 @@ RT_DIR="${TOOLBOX_RT_DIR:-/run/appstore/toolbox-sshd}"
 CUSTOM_RT="${TOOLBOX_CUSTOM_RT:-/run/appstore/toolbox-custom}"
 CUSTOM_BG_DIR="$CUSTOM_RT/bg"
 CUSTOM_PAIR_DIR="$CUSTOM_RT/pair"
+APP_PAIR_BIN="$APP_ROOT/bin/toolbox-paird"
+RUN_PAIR_BIN="$CUSTOM_PAIR_DIR/toolbox-paird"
 CUSTOM_LIB="$CUSTOM_RT/tb_lib.sh"
 LAST_OUT_FILE="$CUSTOM_RT/last_output.json"
 PAIR_PORT="${TOOLBOX_PAIR_PORT:-49522}"
@@ -1273,7 +1275,7 @@ emit_full_status() {
       --argjson csum "$custom_sum" \
       '{
         ok: true,
-        version: "1.2.0",
+        version: "1.2.1",
         message: $msg,
         gear: $gear,
         persist_modes: $persist_m,
@@ -1710,20 +1712,42 @@ reconcile_custom_cards() {
 
 clear_pair_fw_rules() {
     command -v iptables >/dev/null 2>&1 || return 0
-    local i
-    for i in 1 2 3 4 5; do iptables -w 2 -D INPUT -i wlan+ -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || break; done
-    for i in 1 2 3 4 5; do iptables -w 2 -D INPUT -i zt+ -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || break; done
-    for i in 1 2 3 4 5; do iptables -w 2 -D INPUT -i tailscale+ -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || break; done
-    for i in 1 2 3 4 5; do iptables -w 2 -D INPUT -i lo -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || break; done
+    local iface i
+    for iface in wlan+ ve-+ ap+ uap+ zt+ tailscale+ usb+ lo; do
+        for i in 1 2 3 4 5; do iptables -w 2 -D INPUT -i "$iface" -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || break; done
+    done
 }
 
 apply_pair_fw_rules() {
     command -v iptables >/dev/null 2>&1 || return 0
     clear_pair_fw_rules
-    iptables -w 2 -I INPUT 1 -i lo -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || true
-    iptables -w 2 -I INPUT 1 -i tailscale+ -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || true
-    iptables -w 2 -I INPUT 1 -i zt+ -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || true
-    iptables -w 2 -I INPUT 1 -i wlan+ -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || true
+    local iface
+    for iface in lo usb+ tailscale+ zt+ uap+ ap+ ve-+ wlan+; do
+        iptables -w 2 -I INPUT 1 -i "$iface" -p tcp --dport "$PAIR_PORT" -j ACCEPT 2>/dev/null || true
+    done
+}
+
+stage_pair_bin() {
+    relax_xpin
+    mkdir -p "$CUSTOM_PAIR_DIR"
+    if [ ! -f "$APP_PAIR_BIN" ]; then
+        return 1
+    fi
+    if [ -x "$RUN_PAIR_BIN" ] && [ ! "$APP_PAIR_BIN" -nt "$RUN_PAIR_BIN" ]; then
+        if "$RUN_PAIR_BIN" --self-test >/dev/null 2>&1; then
+            echo "$RUN_PAIR_BIN"
+            return 0
+        fi
+    fi
+    local tmp="${RUN_PAIR_BIN}.stage.$$"
+    if cp -f "$APP_PAIR_BIN" "$tmp" 2>/dev/null && chmod 755 "$tmp" 2>/dev/null && mv -f "$tmp" "$RUN_PAIR_BIN" 2>/dev/null; then
+        if "$RUN_PAIR_BIN" --self-test >/dev/null 2>&1; then
+            echo "$RUN_PAIR_BIN"
+            return 0
+        fi
+    fi
+    rm -f "$tmp" 2>/dev/null || true
+    return 2
 }
 
 is_pair_running() {
@@ -1747,6 +1771,20 @@ stop_pair_daemon() {
             kill -9 "$pid" 2>/dev/null || true
         fi
     fi
+    local p opid cmdline
+    for p in /proc/[0-9]*; do
+        [ -r "$p/cmdline" ] || continue
+        opid="${p#/proc/}"
+        [ "$opid" = "$$" ] && continue
+        cmdline="$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null || true)"
+        case "$cmdline" in
+            *"$RUN_PAIR_BIN"*|*"toolbox-paird --port $PAIR_PORT"*)
+                kill "$opid" 2>/dev/null || true
+                sleep 0.1
+                kill -9 "$opid" 2>/dev/null || true
+                ;;
+        esac
+    done
     rm -f "$PAIR_PID_FILE" "$PAIR_TOKEN_FILE" "$PAIR_EXP_FILE"
     clear_pair_fw_rules
 }
@@ -1760,28 +1798,55 @@ cleanup_pair_fw_if_dead() {
 
 collect_pair_candidates_json() {
     local tok="$1"
-    local cands='[]' ip="" label=""
-    if command -v ip >/dev/null 2>&1; then
-        while IFS= read -r line; do
-            [ -n "$line" ] || continue
-            local dev cidr
-            dev="$(awk '{print $2}' <<< "$line")"
-            cidr="$(awk '{print $4}' <<< "$line")"
-            ip="${cidr%%/*}"
-            case "$ip" in
-                127.*|169.254.*|192.168.90.*|192.168.91.*|192.168.92.*|192.168.93.*|"") continue ;;
-            esac
-            case "$dev" in
-                wlan*|wlp*|ap*|ve-*) label="手机热点 / Wi-Fi (${dev})" ;;
-                zt*)                 label="ZeroTier 专网 (${dev})" ;;
-                tailscale*)          label="Tailscale 专网 (${dev})" ;;
-                eth*|en*)            label="局域网以太网 (${dev})" ;;
-                *)                   label="局域网 (${dev})" ;;
-            esac
-            cands="$(jq --arg ip "$ip" --arg lbl "$label" --arg u "http://${ip}:${PAIR_PORT}/?t=${tok}" '. + [{ip:$ip, label:$lbl, url:$u}]' <<< "$cands")"
-        done < <(ip -o -4 addr show up 2>/dev/null || true)
+    local raw=""
+    if [ -n "${TOOLBOX_MOCK_IP_ADDR_FILE:-}" ] && [ -r "${TOOLBOX_MOCK_IP_ADDR_FILE}" ]; then
+        raw="$(cat "${TOOLBOX_MOCK_IP_ADDR_FILE}" 2>/dev/null || true)"
+    elif command -v ip >/dev/null 2>&1; then
+        raw="$(ip -4 -o addr show scope global 2>/dev/null || true)"
     fi
-    echo "$cands"
+    if [ -z "$raw" ]; then
+        echo '[]'
+        return 0
+    fi
+    local tsv
+    tsv="$(printf '%s\n' "$raw" | awk '
+    {
+        iface = $2;
+        sub(/:.*/, "", iface);
+        ip = "";
+        for (i = 1; i <= NF; i++) {
+            if ($i == "inet" && (i + 1) <= NF) {
+                ip = $(i + 1);
+                sub(/\/.*/, "", ip);
+                break;
+            }
+        }
+        if (ip == "") next;
+        if (ip ~ /^127\./ || ip ~ /^169\.254\./ || ip ~ /^192\.168\.9[0-3]\./) next;
+        if (iface ~ /^(lo|wwan|rmnet|ccmni|pdp|cell|ppp|docker|br-|veth|virbr|doip|tunl|sit|can|vcan)/) next;
+        if (seen[ip]++) next;
+        prio = 50;
+        lbl = "局域网 (" iface ")";
+        if (iface ~ /^(wlan|wl|ap|uap|ve-)/) { prio = 10; lbl = "手机热点 / Wi-Fi (" iface ")"; }
+        else if (iface ~ /^zt/) { prio = 20; lbl = "ZeroTier 专网 (" iface ")"; }
+        else if (iface ~ /^tailscale/) { prio = 30; lbl = "Tailscale 专网 (" iface ")"; }
+        else if (iface ~ /^(usb|enx|eth[1-9])/) { prio = 40; lbl = "外接网卡 (" iface ")"; }
+        printf "%02d\t%s\t%s\t%s\n", prio, ip, iface, lbl;
+    }' | sort -t$'\t' -k1,1n -k2,2 || true)"
+    if [ -z "$tsv" ]; then
+        echo '[]'
+        return 0
+    fi
+    printf '%s\n' "$tsv" | jq -Rsc --arg port "$PAIR_PORT" --arg tok "$tok" '
+        split("\n")
+        | map(select(length > 0) | split("\t"))
+        | map(select(length >= 4) | {
+            ip: .[1],
+            iface: .[2],
+            label: .[3],
+            url: ("http://" + .[1] + ":" + $port + "/?t=" + $tok)
+        })
+    '
 }
 
 emit_pair_status() {
@@ -2832,9 +2897,13 @@ case "$CMD" in
         ;;
     pair-start)
         stop_pair_daemon
-        pair_bin="$APP_ROOT/bin/toolbox-paird"
-        if [ ! -x "$pair_bin" ]; then
-            jq -n --arg b "$pair_bin" '{ok:false, message:("缺少手机配对组件 toolbox-paird: " + $b)}'
+        if [ ! -f "$APP_PAIR_BIN" ]; then
+            jq -n --arg b "$APP_PAIR_BIN" '{ok:false, message:("缺少手机配对组件 toolbox-paird: " + $b)}'
+            exit 0
+        fi
+        pair_bin=""
+        if ! pair_bin="$(stage_pair_bin)" || [ -z "$pair_bin" ]; then
+            jq -n --arg b "$RUN_PAIR_BIN" '{ok:false, message:("手机配对组件预检失败 (tmpfs staging / xpin): " + $b)}'
             exit 0
         fi
         relax_xpin
@@ -2844,6 +2913,7 @@ case "$CMD" in
         printf '%s\n' "$tok" > "$PAIR_TOKEN_FILE"
         printf '%s\n' "$exp" > "$PAIR_EXP_FILE"
         [ -f "$PAIR_SEQ_FILE" ] || printf '0\n' > "$PAIR_SEQ_FILE"
+        : > "$CUSTOM_PAIR_DIR/paird.log"
         apply_pair_fw_rules
         (
             exec </dev/null >>"$CUSTOM_PAIR_DIR/paird.log" 2>&1 6>&- 7>&- 8>&- 9>&-
@@ -2857,7 +2927,16 @@ case "$CMD" in
                 --seq-file "$PAIR_SEQ_FILE" \
                 --tmp-dir "$CUSTOM_PAIR_DIR" &
         )
-        sleep 0.25
+        for _i in 1 2 3 4 5 6; do
+            is_pair_running && break
+            sleep 0.1
+        done
+        if ! is_pair_running; then
+            perr="$(tail -n 2 "$CUSTOM_PAIR_DIR/paird.log" 2>/dev/null | tr '\r\n' ' ' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' || true)"
+            stop_pair_daemon
+            jq -n --arg e "${perr:-bind/exec error}" '{ok:false, message:("手机配对端口启动失败: " + $e)}'
+            exit 0
+        fi
         emit_pair_status
         ;;
     pair-stop)
