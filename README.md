@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Tesla%20INFOZ%20%2F%20MCU2-0f172a?style=flat-square&logo=tesla&logoColor=white)](https://github.com/jiahao2333/PlaidBox)
 [![Architecture](https://img.shields.io/badge/Patch-100%25%20Zero%20Rootfs%20Patch-10b981?style=flat-square)](https://github.com/jiahao2333/PlaidBox)
 [![ABI](https://img.shields.io/badge/ABI-GLIBC%20%E2%89%A4%202.34%20%7C%20Static%20musl%20%7C%20Zero%20AVX2-3b82f6?style=flat-square)](.github/workflows/ci.yml)
-[![License](https://img.shields.io/badge/License-MIT-6366f1?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/License-AGPL--3.0-dc2626?style=flat-square)](LICENSE)
 
 [PlaidBox 商店主仓库](https://github.com/jiahao2333/PlaidBox) · [应用列表](#-应用全景矩阵) · [构建与打包](#-构建与离线签名打包) · [贡献与实车测试规范](CONTRIBUTING.md)
 
@@ -118,3 +118,11 @@ bash scripts/pack_all.sh dist
 ## 🤝 参与贡献
 
 欢迎提交新功能、Bug 修复或更多优质车机应用！提交 PR 前请务必阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 并完整填写 PR 模板中的**实车测试报告**与 **Tesla Root Access Program 合规声明**。
+
+---
+
+## 📄 开源协议（GNU AGPL-3.0 强传染协议）
+
+本仓库全部应用前端、后端脚本及伴生守护进程源码（含 `carplay-d`、`cockpit-d`、`tesla.toolbox`、`zerotier.one`、`tailscale.vpn`、`sys.hud` 等）均采用 **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** 强传染性开源协议。
+
+任何基于本仓库代码进行修改、二次打包分发（含商业盒子/收费刷机包）或网络服务部署的衍生版本，**必须同样采用 AGPL-3.0 完整公开全部源代码**。
