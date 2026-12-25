@@ -879,6 +879,10 @@ impl CarSoftApManager {
         }
     }
 
+    pub fn clear_last_client_ip(&self) {
+        *self.last_client_ip.lock() = None;
+    }
+
     pub fn stop(&self) {
         let mut g = self.inner.lock();
         if let Some(mut old) = g.take() {
@@ -887,6 +891,8 @@ impl CarSoftApManager {
                 let _ = h.join();
             }
         }
+        *self.last_client_ip.lock() = None;
+        self.leases.store(0, Ordering::Release);
         self.run_async(wpa_remove_iface(CAR_AP_IFACE));
         let _ = run_cmd("/usr/sbin/iw", &["dev", CAR_AP_IFACE, "del"]);
     }

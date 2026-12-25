@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use bytes::{BufMut, Bytes, BytesMut};
 use cars_airplay::{AudioCodecKind, AudioFormat, AudioStreamId, MediaSink, VideoCodec};
+use cars_plist::{Dict, Value};
 use parking_lot::{Mutex, RwLock};
 use symphonia::core::codecs::audio::well_known::CODEC_ID_AAC;
 use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
@@ -23,6 +24,9 @@ use tokio::sync::broadcast;
 pub const WS_TAG_CODEC_CONFIG: u8 = 0x01;
 pub const WS_TAG_VIDEO_FRAME: u8 = 0x02;
 pub const WS_TAG_AUDIO_FRAME: u8 = 0x03;
+pub const WS_TAG_AUDIO_CTRL: u8 = 0x04;
+pub const AUDIO_CTRL_FLUSH_STOP: u8 = 1;
+pub const AUDIO_CTRL_DUCK: u8 = 2;
 
 #[derive(Clone, Debug)]
 pub struct CachedCodec {
@@ -79,7 +83,7 @@ impl AacStreamDecoder {
         decoded.copy_to_vec_interleaved(&mut self.floats);
         let mut out = Vec::with_capacity(self.floats.len() * 2);
         for &v in &self.floats {
-            let s = ((v * 32768.0) as i32).clamp(-32768, 32767) as i16;
+            let s = ((v * 32767.0).round() as i32).clamp(-32768, 32767) as i16;
             out.extend_from_slice(&s.to_be_bytes());
         }
         Ok(out)
@@ -117,18 +121,21 @@ pub struct WebCodecsMediaSink {
     cached_idr: Mutex<Option<Bytes>>,
     recovery_cb: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     aac_decoders: Mutex<HashMap<AudioStreamId, AacStreamDecoder>>,
+    duck_state: Mutex<(bool, u16, u16)>,
     stream_active: AtomicBool,
     frames_total: AtomicU64,
     keyframes_total: AtomicU64,
     last_frame_bytes: AtomicU64,
     audio_packets_total: AtomicU64,
     audio_desc: RwLock<String>,
-    tx: broadcast::Sender<Bytes>,
+    video_tx: broadcast::Sender<Bytes>,
+    audio_tx: broadcast::Sender<Bytes>,
 }
 
 impl WebCodecsMediaSink {
     pub fn new() -> Arc<Self> {
-        let (tx, _) = broadcast::channel(256);
+        let (video_tx, _) = broadcast::channel(256);
+        let (audio_tx, _) = broadcast::channel(2048);
         Arc::new(Self {
             codec_state: RwLock::new(CachedCodec {
                 codec: VideoCodec::H264,
@@ -138,23 +145,34 @@ impl WebCodecsMediaSink {
             cached_idr: Mutex::new(None),
             recovery_cb: Mutex::new(None),
             aac_decoders: Mutex::new(HashMap::new()),
+            duck_state: Mutex::new((false, 32768, 120)),
             stream_active: AtomicBool::new(false),
             frames_total: AtomicU64::new(0),
             keyframes_total: AtomicU64::new(0),
             last_frame_bytes: AtomicU64::new(0),
             audio_packets_total: AtomicU64::new(0),
             audio_desc: RwLock::new(String::new()),
-            tx,
+            video_tx,
+            audio_tx,
         })
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Bytes> {
-        self.tx.subscribe()
+        self.video_tx.subscribe()
+    }
+
+    pub fn subscribe_audio(&self) -> broadcast::Receiver<Bytes> {
+        self.audio_tx.subscribe()
     }
 
     pub fn codec_packet(&self) -> Bytes {
         let cs = self.codec_state.read();
         build_codec_packet(cs.codec, &cs.codec_string)
+    }
+
+    pub fn current_duck_packet(&self) -> Bytes {
+        let (ducked, gain_q15, ramp_ms) = *self.duck_state.lock();
+        build_audio_duck_packet(ducked, gain_q15, ramp_ms)
     }
 
     pub fn cached_idr_packet(&self) -> Option<Bytes> {
@@ -169,7 +187,8 @@ impl WebCodecsMediaSink {
 
     /// Push a raw frame packet directly (used by LAN upstream relay bridge).
     pub fn push_relay_packet(&self, packet: Bytes) {
-        if packet.first() == Some(&WS_TAG_VIDEO_FRAME) {
+        let tag = packet.first().copied().unwrap_or(0);
+        if tag == WS_TAG_VIDEO_FRAME {
             self.stream_active.store(true, Ordering::Release);
             self.frames_total.fetch_add(1, Ordering::Relaxed);
             self.last_frame_bytes.store(packet.len() as u64, Ordering::Relaxed);
@@ -179,7 +198,11 @@ impl WebCodecsMediaSink {
                 *self.cached_idr.lock() = Some(packet.clone());
             }
         }
-        let _ = self.tx.send(packet);
+        if tag == WS_TAG_AUDIO_FRAME || tag == WS_TAG_AUDIO_CTRL {
+            let _ = self.audio_tx.send(packet);
+        } else {
+            let _ = self.video_tx.send(packet);
+        }
     }
 
     pub fn clear_stream(&self) {
@@ -187,6 +210,9 @@ impl WebCodecsMediaSink {
         *self.cached_idr.lock() = None;
         self.aac_decoders.lock().clear();
         *self.audio_desc.write() = String::new();
+        *self.duck_state.lock() = (false, 32768, 80);
+        let _ = self.audio_tx.send(build_audio_flush_packet(255));
+        let _ = self.audio_tx.send(build_audio_duck_packet(false, 32768, 80));
     }
 
     pub fn stats(&self) -> VideoStatsSnapshot {
@@ -217,7 +243,7 @@ impl MediaSink for WebCodecsMediaSink {
         };
         let pkt = build_codec_packet(cs.codec, &cs.codec_string);
         drop(cs);
-        let _ = self.tx.send(pkt);
+        let _ = self.video_tx.send(pkt);
     }
 
     fn on_video_config(&self, stream_type: i32, codec_data: &[u8]) {
@@ -245,7 +271,7 @@ impl MediaSink for WebCodecsMediaSink {
         }
         let pkt = build_codec_packet(cs.codec, &cs.codec_string);
         drop(cs);
-        let _ = self.tx.send(pkt);
+        let _ = self.video_tx.send(pkt);
     }
 
     fn on_video_frame(&self, stream_type: i32, annex_b: Vec<u8>, sender_nanos: u64, _arrival_nanos: u64) {
@@ -284,7 +310,7 @@ impl MediaSink for WebCodecsMediaSink {
             self.keyframes_total.fetch_add(1, Ordering::Relaxed);
             *self.cached_idr.lock() = Some(packet.clone());
         }
-        let _ = self.tx.send(packet);
+        let _ = self.video_tx.send(packet);
     }
 
     fn set_video_recovery_handler(&self, stream_type: i32, handler: Option<Arc<dyn Fn() + Send + Sync>>) {
@@ -318,18 +344,9 @@ impl MediaSink for WebCodecsMediaSink {
     }
 
     fn on_audio_rtp(&self, id: &AudioStreamId, format: &AudioFormat, rtp: &[u8], _sample: u32) {
-        if rtp.len() <= 12 {
+        let Some(payload) = extract_rtp_payload(rtp) else {
             return;
-        }
-        let csrc_count = usize::from(rtp[0] & 0x0f);
-        let hdr_len = 12 + 4 * csrc_count;
-        if rtp.len() <= hdr_len {
-            return;
-        }
-        let payload = &rtp[hdr_len..];
-        if payload.is_empty() {
-            return;
-        }
+        };
         if format.codec == AudioCodecKind::Opus && payload.len() < 4 {
             // Skip Opus DTX filler packets.
             return;
@@ -339,7 +356,12 @@ impl MediaSink for WebCodecsMediaSink {
         let stream_kind: u8 = if format.audio_type == "media" { 0 } else { 1 };
 
         if format.codec == AudioCodecKind::AacLc {
-            let decoded_pcm = {
+            enum AacOutcome {
+                Decoded(Vec<u8>),
+                BadPacket,
+                InitUnavailable,
+            }
+            let outcome = {
                 let mut map = self.aac_decoders.lock();
                 let need_init = match map.get(id) {
                     Some(d) => d.sample_rate != format.sample_rate || d.channels != format.channels,
@@ -357,29 +379,36 @@ impl MediaSink for WebCodecsMediaSink {
                 }
                 match map.get_mut(id) {
                     Some(dec) => match dec.decode_to_be_pcm(payload) {
-                        Ok(pcm) => Some(pcm),
+                        Ok(pcm) => AacOutcome::Decoded(pcm),
                         Err(_) => {
                             map.remove(id);
-                            None
+                            AacOutcome::BadPacket
                         }
                     },
-                    None => None,
+                    None => AacOutcome::InitUnavailable,
                 }
             };
-            if let Some(pcm) = decoded_pcm {
-                if pcm.is_empty() {
+            match outcome {
+                AacOutcome::Decoded(pcm) => {
+                    if pcm.is_empty() {
+                        return;
+                    }
+                    let mut buf = BytesMut::with_capacity(8 + pcm.len());
+                    buf.put_u8(WS_TAG_AUDIO_FRAME);
+                    buf.put_u8(0); // LPCM 16-bit big-endian (decoded in Rust from AAC-LC)
+                    buf.put_u8(channels);
+                    buf.put_u8(stream_kind);
+                    buf.put_u32(format.sample_rate);
+                    buf.extend_from_slice(&pcm);
+                    self.audio_packets_total.fetch_add(1, Ordering::Relaxed);
+                    let _ = self.audio_tx.send(buf.freeze());
                     return;
                 }
-                let mut buf = BytesMut::with_capacity(8 + pcm.len());
-                buf.put_u8(WS_TAG_AUDIO_FRAME);
-                buf.put_u8(0); // LPCM 16-bit big-endian (decoded in Rust from AAC-LC)
-                buf.put_u8(channels);
-                buf.put_u8(stream_kind);
-                buf.put_u32(format.sample_rate);
-                buf.extend_from_slice(&pcm);
-                self.audio_packets_total.fetch_add(1, Ordering::Relaxed);
-                let _ = self.tx.send(buf.freeze());
-                return;
+                AacOutcome::BadPacket => {
+                    // Drop single corrupt AAC packet instead of falling through to WebCodecs AudioDecoder
+                    return;
+                }
+                AacOutcome::InitUnavailable => {}
             }
         }
 
@@ -396,12 +425,96 @@ impl MediaSink for WebCodecsMediaSink {
         buf.put_u32(format.sample_rate);
         buf.extend_from_slice(payload);
         self.audio_packets_total.fetch_add(1, Ordering::Relaxed);
-        let _ = self.tx.send(buf.freeze());
+        let _ = self.audio_tx.send(buf.freeze());
     }
 
     fn on_audio_stopped(&self, id: &AudioStreamId) {
         self.aac_decoders.lock().remove(id);
+        let stream_kind: u8 = if id.audio_type == "media" { 0 } else { 1 };
+        let _ = self.audio_tx.send(build_audio_flush_packet(stream_kind));
     }
+
+    fn on_audio_duck(&self, ducked: bool, params: &Dict) {
+        let gain: f32 = if ducked {
+            plist_number(params, "volume")
+                .filter(|db| db.is_finite() && *db <= 0.0)
+                .map(|db| (10.0_f64.powf(db / 20.0) as f32).clamp(0.05, 1.0))
+                .unwrap_or(0.22)
+        } else {
+            1.0
+        };
+        let ramp_ms: u16 = plist_number(params, "durationMs")
+            .filter(|ms| ms.is_finite() && *ms >= 0.0)
+            .map(|ms| (ms.round() as i64).clamp(30, 1500) as u16)
+            .unwrap_or(220);
+        let gain_q15 = (f64::from(gain) * 32768.0).round().clamp(0.0, 32768.0) as u16;
+        *self.duck_state.lock() = (ducked, gain_q15, ramp_ms);
+        let _ = self.audio_tx.send(build_audio_duck_packet(ducked, gain_q15, ramp_ms));
+    }
+}
+
+fn plist_number(params: &Dict, key: &str) -> Option<f64> {
+    match params.get(key)? {
+        Value::Int(v) => Some(*v as f64),
+        Value::UInt(v) => Some(*v as f64),
+        Value::Real(v) => Some(*v),
+        _ => None,
+    }
+}
+
+/// Extracts the RFC 3550 RTP payload, properly stripping CSRC list, header extension, and trailing padding.
+pub fn extract_rtp_payload(rtp: &[u8]) -> Option<&[u8]> {
+    if rtp.len() <= 12 || (rtp[0] >> 6) != 2 {
+        return None;
+    }
+    let has_pad = (rtp[0] & 0x20) != 0;
+    let has_ext = (rtp[0] & 0x10) != 0;
+    let csrc_count = usize::from(rtp[0] & 0x0f);
+    let mut pos = 12 + 4 * csrc_count;
+    if pos >= rtp.len() {
+        return None;
+    }
+    if has_ext {
+        if pos + 4 > rtp.len() {
+            return None;
+        }
+        let ext_words = usize::from(u16::from_be_bytes([rtp[pos + 2], rtp[pos + 3]]));
+        pos = pos.checked_add(4 + 4 * ext_words)?;
+        if pos >= rtp.len() {
+            return None;
+        }
+    }
+    let mut end = rtp.len();
+    if has_pad {
+        let pad_len = usize::from(rtp[end - 1]);
+        if pad_len == 0 || pos + pad_len >= end {
+            return None;
+        }
+        end -= pad_len;
+    }
+    (pos < end).then(|| &rtp[pos..end])
+}
+
+pub fn build_audio_flush_packet(stream_kind: u8) -> Bytes {
+    let mut b = BytesMut::with_capacity(8);
+    b.put_u8(WS_TAG_AUDIO_CTRL);
+    b.put_u8(AUDIO_CTRL_FLUSH_STOP);
+    b.put_u8(stream_kind);
+    b.put_u8(0);
+    b.put_u16(0);
+    b.put_u16(0);
+    b.freeze()
+}
+
+pub fn build_audio_duck_packet(ducked: bool, gain_q15: u16, ramp_ms: u16) -> Bytes {
+    let mut b = BytesMut::with_capacity(8);
+    b.put_u8(WS_TAG_AUDIO_CTRL);
+    b.put_u8(AUDIO_CTRL_DUCK);
+    b.put_u8(if ducked { 1 } else { 0 });
+    b.put_u8(0);
+    b.put_u16(gain_q15);
+    b.put_u16(ramp_ms);
+    b.freeze()
 }
 
 fn build_codec_packet(codec: VideoCodec, codec_str: &str) -> Bytes {
@@ -566,6 +679,55 @@ pub fn selftest_aac_decode() -> Result<(), String> {
         .unwrap_or(0);
     if peak < 100 {
         return Err(format!("decoded AAC frame 1 had near-zero peak amplitude ({peak})"));
+    }
+    Ok(())
+}
+
+/// Offline self-test verifying RTP payload stripping (CSRC/Ext/Padding), audio control packets (FLUSH/DUCK), and AAC decode.
+pub fn selftest_audio_pipeline() -> Result<(), String> {
+    selftest_aac_decode()?;
+
+    // 1. Verify RFC 3550 RTP payload extraction with CSRC(1) + Extension(1 word) + Padding(2 bytes)
+    let mut rtp = vec![0u8; 12 + 4 + 8 + 3 + 2];
+    rtp[0] = 0x80 | 0x20 | 0x10 | 0x01; // V=2, P=1, X=1, CC=1
+    // Extension header at offset 16: profile=0xbede, length=1 word (4 bytes)
+    rtp[16] = 0xbe;
+    rtp[17] = 0xde;
+    rtp[18] = 0x00;
+    rtp[19] = 0x01;
+    // Payload at offset 24..27
+    rtp[24] = 0x11;
+    rtp[25] = 0x22;
+    rtp[26] = 0x33;
+    // Padding at offset 27..29
+    rtp[28] = 2;
+    let payload = extract_rtp_payload(&rtp).ok_or_else(|| "extract_rtp_payload returned None".to_owned())?;
+    if payload != [0x11, 0x22, 0x33] {
+        return Err(format!("unexpected RTP payload: {payload:?}"));
+    }
+
+    // 2. Verify dedicated audio channel delivers FLUSH_STOP and DUCK (-13.98 dB -> ~0.20)
+    let sink = WebCodecsMediaSink::new();
+    let mut arx = sink.subscribe_audio();
+    let media_id = AudioStreamId {
+        stream_type: 103,
+        audio_type: "media".to_owned(),
+    };
+    sink.on_audio_stopped(&media_id);
+    let flush_pkt = arx.try_recv().map_err(|e| format!("missing flush pkt: {e}"))?;
+    if flush_pkt.len() != 8 || flush_pkt[0] != WS_TAG_AUDIO_CTRL || flush_pkt[1] != AUDIO_CTRL_FLUSH_STOP || flush_pkt[2] != 0 {
+        return Err(format!("unexpected flush packet: {flush_pkt:?}"));
+    }
+
+    let mut duck_params = Dict::new();
+    duck_params.insert("volume".to_owned(), Value::Real(-13.98));
+    duck_params.insert("durationMs".to_owned(), Value::Int(180));
+    sink.on_audio_duck(true, &duck_params);
+    let duck_pkt = arx.try_recv().map_err(|e| format!("missing duck pkt: {e}"))?;
+    let gain_q15 = u16::from_be_bytes([duck_pkt[4], duck_pkt[5]]);
+    let ramp_ms = u16::from_be_bytes([duck_pkt[6], duck_pkt[7]]);
+    if duck_pkt[0] != WS_TAG_AUDIO_CTRL || duck_pkt[1] != AUDIO_CTRL_DUCK || duck_pkt[2] != 1 || !(6000..=7200).contains(&gain_q15) || ramp_ms != 180 {
+        return Err(format!("unexpected duck packet: {duck_pkt:?} gain_q15={gain_q15} ramp={ramp_ms}"));
     }
     Ok(())
 }

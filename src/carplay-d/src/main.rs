@@ -199,6 +199,14 @@ impl CarPlayPrefs {
             self.height = sh;
             dirty = true;
         }
+        if self.mode != "auto"
+            && self.mode != "wired"
+            && self.mode != "wireless"
+            && self.mode != "lan_relay"
+        {
+            self.mode = "auto".to_owned();
+            dirty = true;
+        }
         if self.canvas_fit != "contain" && self.canvas_fit != "fill" {
             self.canvas_fit = "contain".to_owned();
             dirty = true;
@@ -682,6 +690,14 @@ struct AppState {
     last_iphone: LastIphone,
     last_wlan_ip: Mutex<Option<String>>,
     night_mode: AtomicBool,
+    wireless_toggling: AtomicBool,
+}
+
+struct WirelessToggleGuard(Arc<AppState>);
+impl Drop for WirelessToggleGuard {
+    fn drop(&mut self) {
+        self.0.wireless_toggling.store(false, Ordering::Release);
+    }
 }
 
 impl AppState {
@@ -773,7 +789,7 @@ impl AppState {
             hevc: p.hevc,
             microphone: !p.tesla_bt_audio_bypass,
             buffered_music: !p.tesla_bt_audio_bypass,
-            speech_without_8_and_16_khz: false,
+            speech_without_8_and_16_khz: true,
             right_hand_drive: false,
             join_timeout_millis: 45_000,
         }
@@ -902,6 +918,11 @@ impl AppState {
         }
         let prefs = self.prefs.read().clone();
         if prefs.mode != "auto" && prefs.mode != "wireless" {
+            {
+                let mut sup = self.supervisors.lock();
+                sup.stop_wireless();
+            }
+            set_wireless_firewall(false);
             self.car_ap.stop();
             return;
         }
@@ -915,6 +936,16 @@ impl AppState {
         sup.stop_wireless();
         set_wireless_firewall(false);
         self.start_wireless_locked(&mut sup, &prefs, &mfi_auth);
+    }
+
+    fn refresh_wireless_or_all(self: &Arc<Self>) {
+        let mode = self.prefs.read().mode.clone();
+        let has_wired = self.supervisors.lock().wired.is_some();
+        if has_wired && (mode == "auto" || mode == "wired") {
+            self.restart_wireless_only();
+        } else {
+            self.restart_supervisors();
+        }
     }
 
     fn start_wireless_locked(
@@ -1815,6 +1846,9 @@ impl AirPlaySessionListener for DaemonAirPlayListener {
     fn on_session_ended(&self, _session: &Arc<AirPlaySession>) {
         if let Some(st) = self.state.upgrade() {
             st.sink.clear_stream();
+            if self.transport == "wireless" {
+                st.car_ap.clear_last_client_ip();
+            }
             if *st.connected_transport.read() == self.transport {
                 *st.connected_transport.write() = "none".to_owned();
                 st.set_phase("WAIT_CABLE", "CarPlay 会话已断开，等待重新连接...");
@@ -2009,7 +2043,9 @@ async fn api_status(State(st): State<Arc<AppState>>) -> Json<StatusResponse> {
     let mfi_st = st.mfi.status();
     let lockdown_records = count_lockdown_pair_records(&st.data_dir);
     let lockdown_paired = lockdown_records > 0;
-    let wireless_probe = probe_tesla_wireless();
+    let mut wireless_probe = probe_tesla_wireless();
+    wireless_probe.switching =
+        wireless_probe.switching || st.wireless_toggling.load(Ordering::Acquire);
     let car_ap = st.car_ap.status();
     let (usb_bus_devices, usb_power_disabled, usb_diagnosis_zh) =
         inspect_usb_bus(&phase, &phase_zh, mfi_st.ready, lockdown_paired, &wireless_probe, &car_ap);
@@ -2074,7 +2110,9 @@ async fn api_usb_recover(State(st): State<Arc<AppState>>) -> Json<serde_json::Va
     st.restart_supervisors();
     let (phase, phase_zh) = st.phase.read().clone();
     let lockdown_paired = count_lockdown_pair_records(&st.data_dir) > 0;
-    let wireless_probe = probe_tesla_wireless();
+    let mut wireless_probe = probe_tesla_wireless();
+    wireless_probe.switching =
+        wireless_probe.switching || st.wireless_toggling.load(Ordering::Acquire);
     let car_ap = st.car_ap.status();
     let (usb_bus_devices, usb_power_disabled, usb_diagnosis_zh) =
         inspect_usb_bus(&phase, &phase_zh, st.mfi.status().ready, lockdown_paired, &wireless_probe, &car_ap);
@@ -2428,6 +2466,190 @@ async fn api_wifi_softap(
     }
 }
 
+#[derive(Deserialize)]
+struct WirelessToggleReq {
+    enable: bool,
+}
+
+async fn api_wireless_toggle(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<WirelessToggleReq>,
+) -> impl IntoResponse {
+    if is_native_bt_switching()
+        || st
+            .wireless_toggling
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+    {
+        return (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "ok": false,
+                "error": "无线蓝牙通道正在切换中，请稍候约 6 秒后再试"
+            })),
+        );
+    }
+    let _toggle_guard = WirelessToggleGuard(st.clone());
+    let prev_prefs = st.prefs.read().clone();
+    let enable = req.enable;
+    if enable {
+        let (ssid, passphrase) = {
+            let mut p = st.prefs.write();
+            p.mode = "auto".to_owned();
+            p.car_softap_enabled = true;
+            p.sanitize();
+            p.save(&st.prefs_path);
+            (p.car_softap_ssid.clone(), p.car_softap_passphrase.clone())
+        };
+        let mut ap_note = String::new();
+        if is_softap_supported() {
+            let ap_mgr = st.car_ap.clone();
+            let s = ssid.clone();
+            let pw = passphrase.clone();
+            match tokio::task::spawn_blocking(move || ap_mgr.ensure_started(&s, &pw)).await {
+                Ok(Ok(ap_st)) => {
+                    ap_note = format!("车载 {} 专网「{}」已开启", ap_st.band, ap_st.ssid);
+                    st.log(format!("[无线一体开关] {ap_note}"));
+                }
+                Ok(Err(e)) => {
+                    st.log(format!("[无线一体开关] 车载热点拉起失败（已回退车机 Wi-Fi）: {e}"));
+                }
+                Err(e) => {
+                    st.log(format!("[无线一体开关] 车载热点任务异常: {e}"));
+                }
+            }
+        }
+        let probe = probe_tesla_wireless();
+        if probe.native_bluez_supported && !probe.native_bluez_active {
+            st.log("[无线一体开关] 正在开启原车蓝牙零外设模式（内存无损挂载）...");
+            match tokio::task::spawn_blocking(|| set_native_bluez_mode(true)).await {
+                Ok(Ok(msg)) => {
+                    {
+                        let mut p = st.prefs.write();
+                        p.native_bluez_mode = true;
+                        p.save(&st.prefs_path);
+                    }
+                    st.log(format!("[无线一体开关] {msg}"));
+                }
+                Ok(Err(e)) => {
+                    st.log(format!("[无线一体开关 错误] 原车蓝牙切换失败，正在回滚热点与配置: {e}"));
+                    let ap_mgr = st.car_ap.clone();
+                    let _ = tokio::task::spawn_blocking(move || ap_mgr.stop()).await;
+                    {
+                        let mut p = st.prefs.write();
+                        *p = prev_prefs;
+                        p.save(&st.prefs_path);
+                    }
+                    st.refresh_wireless_or_all();
+                    write_heartbeat_and_statusbar(&st);
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(serde_json::json!({
+                            "ok": false,
+                            "error": format!("原车蓝牙零外设切换失败: {e}"),
+                            "wireless_enabled": false
+                        })),
+                    );
+                }
+                Err(e) => {
+                    st.log(format!("[无线一体开关 错误] 原车蓝牙切换任务异常，正在回滚: {e}"));
+                    let ap_mgr = st.car_ap.clone();
+                    let _ = tokio::task::spawn_blocking(move || ap_mgr.stop()).await;
+                    {
+                        let mut p = st.prefs.write();
+                        *p = prev_prefs;
+                        p.save(&st.prefs_path);
+                    }
+                    st.refresh_wireless_or_all();
+                    write_heartbeat_and_statusbar(&st);
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(serde_json::json!({
+                            "ok": false,
+                            "error": e.to_string(),
+                            "wireless_enabled": false
+                        })),
+                    );
+                }
+            }
+        } else if probe.native_bluez_active {
+            let mut p = st.prefs.write();
+            p.native_bluez_mode = true;
+            p.save(&st.prefs_path);
+        } else if !probe.usb_bt_dongles.is_empty() && !probe.bluez_dbus_ready && probe.vhci_available {
+            let _ = tokio::task::spawn_blocking(|| ensure_isolated_bluez(None)).await;
+        }
+        let post_probe = probe_tesla_wireless();
+        st.refresh_wireless_or_all();
+        write_heartbeat_and_statusbar(&st);
+        let msg = if !post_probe.bluez_dbus_ready && post_probe.usb_bt_dongles.is_empty() {
+            if ap_note.is_empty() {
+                "已开启无线通道，但未检测到可用蓝牙 iAP2 适配器（请插有线或外接 CSR8510 蓝牙棒）".to_owned()
+            } else {
+                format!("{ap_note}，但未检测到可用蓝牙 iAP2 适配器（请插有线或外接 CSR8510 蓝牙棒）")
+            }
+        } else if ap_note.is_empty() {
+            "无线 CarPlay 自动连接已开启".to_owned()
+        } else {
+            format!("无线 CarPlay 已开启（{ap_note}，手机保持 5G 上网）")
+        };
+        (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "ok": true,
+                "wireless_enabled": true,
+                "message": msg
+            })),
+        )
+    } else {
+        {
+            let mut p = st.prefs.write();
+            p.mode = "wired".to_owned();
+            p.car_softap_enabled = false;
+            p.native_bluez_mode = false;
+            p.save(&st.prefs_path);
+        }
+        let ap_mgr = st.car_ap.clone();
+        let _ = tokio::task::spawn_blocking(move || ap_mgr.stop()).await;
+        let probe = probe_tesla_wireless();
+        let mut bt_restore_err: Option<String> = None;
+        if probe.native_bluez_active {
+            st.log("[无线一体开关] 正在关闭无线 CarPlay 并恢复特斯拉原厂蓝牙栈...");
+            match tokio::task::spawn_blocking(|| set_native_bluez_mode(false)).await {
+                Ok(Ok(msg)) => st.log(format!("[无线一体开关] {msg}")),
+                Ok(Err(e)) => {
+                    st.log(format!("[无线一体开关 错误] 恢复原厂蓝牙失败: {e}"));
+                    bt_restore_err = Some(e);
+                }
+                Err(e) => {
+                    st.log(format!("[无线一体开关 错误] 恢复原厂蓝牙任务异常: {e}"));
+                    bt_restore_err = Some(e.to_string());
+                }
+            }
+        }
+        st.refresh_wireless_or_all();
+        write_heartbeat_and_statusbar(&st);
+        if let Some(err) = bt_restore_err {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "ok": false,
+                    "wireless_enabled": false,
+                    "error": format!("无线已关闭，但恢复原厂蓝牙异常: {err}")
+                })),
+            );
+        }
+        (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "ok": true,
+                "wireless_enabled": false,
+                "message": "已关闭无线 CarPlay 并恢复原厂蓝牙（手套箱有线直连仍可用）"
+            })),
+        )
+    }
+}
+
 async fn api_bt_scan(State(st): State<Arc<AppState>>) -> impl IntoResponse {
     match st.bt.trigger_scan(12).await {
         Ok(()) => (StatusCode::OK, Json(serde_json::json!({"ok": true}))),
@@ -2507,25 +2729,56 @@ fn dispatch_key_action(st: &AppState, action: &str) {
 
 async fn handle_ws(socket: WebSocket, st: Arc<AppState>) {
     let (mut sender, mut receiver) = socket.split();
-    let mut rx = st.sink.subscribe();
+    let mut v_rx = st.sink.subscribe();
+    let mut a_rx = st.sink.subscribe_audio();
 
-    // Immediately send current codec config + cached IDR frame and ask iPhone for fresh IDR
+    // Immediately send current codec config + current duck state + cached IDR frame and ask iPhone for fresh IDR
     let _ = sender.send(Message::Binary(st.sink.codec_packet())).await;
+    let _ = sender.send(Message::Binary(st.sink.current_duck_packet())).await;
     if let Some(idr) = st.sink.cached_idr_packet() {
         let _ = sender.send(Message::Binary(idr)).await;
     }
     st.sink.request_keyframe();
 
+    let sink_tx = st.sink.clone();
     let send_task = tokio::spawn(async move {
         loop {
-            match rx.recv().await {
-                Ok(pkt) => {
-                    if sender.send(Message::Binary(pkt)).await.is_err() {
-                        break;
+            tokio::select! {
+                biased;
+                res = a_rx.recv() => {
+                    match res {
+                        Ok(pkt) => {
+                            if sender.send(Message::Binary(pkt)).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                            if sender
+                                .send(Message::Binary(sink_tx.current_duck_packet()))
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                            continue;
+                        }
+                        Err(_) => break,
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(_) => break,
+                res = v_rx.recv() => {
+                    match res {
+                        Ok(pkt) => {
+                            if sender.send(Message::Binary(pkt)).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                            sink_tx.request_keyframe();
+                            continue;
+                        }
+                        Err(_) => break,
+                    }
+                }
             }
         }
     });
@@ -2731,6 +2984,7 @@ async fn async_main() {
         last_iphone: Arc::new(Mutex::new(None)),
         last_wlan_ip: Mutex::new(None),
         night_mode: AtomicBool::new(true),
+        wireless_toggling: AtomicBool::new(false),
     });
 
     // Hot-reload supervisors whenever MFi certificates are imported/updated
@@ -2789,7 +3043,7 @@ async fn async_main() {
                 )
             };
             let cur_transport = st_hb.connected_transport.read().clone();
-            if is_native_bt_switching() {
+            if is_native_bt_switching() || st_hb.wireless_toggling.load(Ordering::Acquire) {
                 continue;
             }
             if (mode == "auto" || mode == "wireless")
@@ -2891,6 +3145,7 @@ async fn async_main() {
         .route("/api/bt/enable", post(api_bt_enable))
         .route("/api/bt/native-mode", post(api_bt_native_mode))
         .route("/api/wifi/softap", post(api_wifi_softap))
+        .route("/api/wireless/toggle", post(api_wireless_toggle))
         .route("/api/bt/scan", post(api_bt_scan))
         .route("/api/bt/pair", post(api_bt_pair))
         .layer(axum::middleware::from_fn(cors_middleware))

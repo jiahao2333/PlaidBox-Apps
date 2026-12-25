@@ -1,5 +1,5 @@
 #!/bin/bash
-# PlaidBox Native CarPlay L4 Companion Service v1.0.13
+# PlaidBox Native CarPlay L4 Companion Service v1.0.14
 # Atomically stages static carplay-d binary into /run/appstore/bin (avoiding noexec /opt/games & ETXTBSY).
 set -euo pipefail
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
@@ -38,10 +38,10 @@ if ! "$RUN_BIN" --version >/dev/null 2>&1; then
     exit 1
 fi
 
-# Bust Tesla WebApp Chromium 128MB disk cache whenever carplay.native upgrades
-BIN_VER="$("$RUN_BIN" --version 2>/dev/null | tr -d ' \r\n' || echo "1.0.13")"
+# Bust Tesla WebApp Chromium 128MB disk cache ONLY when carplay.native version changes (not on normal reboot)
+BIN_VER="$("$RUN_BIN" --version 2>/dev/null | tr -d ' \r\n' || echo "1.0.14")"
 PREV_UI_VER="$(cat "$DATA_DIR/.ui_cache_ver" 2>/dev/null | tr -d ' \r\n' || true)"
-if [ "$need_stage" = "1" ] || [ "$BIN_VER" != "$PREV_UI_VER" ]; then
+if [ "$BIN_VER" != "$PREV_UI_VER" ]; then
     rm -f /opt/games/run/WebApp.carplay.native/home-cleaned 2>/dev/null || true
     rm -rf /opt/games/var/WebApp.carplay.native/home 2>/dev/null || true
     printf '%s\n' "$BIN_VER" > "$DATA_DIR/.ui_cache_ver" 2>/dev/null || true

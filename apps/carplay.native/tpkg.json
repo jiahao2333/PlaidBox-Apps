@@ -17,9 +17,9 @@
     "subtitle_off": "CarPlay 后台引擎已暂停（0 占用）",
     "default_enabled": true
   },
-  "version": "1.0.13",
+  "version": "1.0.14",
   "glyph": "CP",
-  "color": "linear-gradient(135deg,#10b981,#059669)",
+  "color": "linear-gradient(135deg,#3e6ae1,#1d4ed8)",
   "permission_level": "L4",
   "permissions": [
     "net.internet",
@@ -36,7 +36,7 @@
     "allowed_domains": [],
     "cgroup_memory_mb": 512
   },
-  "changelog": "v1.0.13 修复 iOS 26.1 无线/有线 CarPlay 音频设备缺失、车机音响直出及 wlan0 5GHz 并发建热点：① 修复 AirPlay /info 中 audioFormats 与 AudioInput 能力位不一致（补齐 type=100 audioInputFormats 与 CarPlayMediaEngine 麦克风通道），使 iOS 正确注册「CarPlay」音频输出设备并打开 type=103/102/101/100 音频流，彻底解决声音只从手机扬声器播放的问题；② carplay-d 守护进程内置纯 Rust symphonia AAC-LC 实时解码器，直接将 CarPlay 48kHz 立体声音乐解为 16-bit LPCM 推送至车机 Chromium PipeWire (plug:browser) 原车音响与方向盘左滚轮媒控；③ 新增 OpusHead WebCodecs 兼容回退与实时音频状态徽章，同时修复无线投屏期间 USB 轮询覆盖状态栏；④ 修复 wlan0 已占 5GHz Ch149 时 ve-cp0 创建 AP 卡在 managed 的问题（自动对齐 wlan0 Beacon Interval 满足 STA/AP BI must match、移除 ap_scan=2、加 HT20 避让并按候选频点重建干净网卡自动回退 2.4GHz 独立 DBS 射频）。",
+  "changelog": "v1.0.14 彻底修复 CarPlay 音频破音/爆音并全面重绘 Tesla 原厂极简 UI：① 前端音频重构为独立线程 AudioWorklet 3.2 秒环形缓冲直出车机音响，彻底解决 AirPlay 1000ms 预送缓冲撞上旧 450ms 上限导致的叠音削波爆音；② 移除真实音频绕行 MediaStreamDestination 二次重采样与直流偏置，纯静音流解耦保活方向盘左滚轮切歌/音量；③ 新增 WS_TAG_AUDIO_CTRL 实时转发暂停/切歌 6ms 淡出清缓冲与导航语音平滑压低（Ducking）+ -0.3dBFS 软膝限幅，音视频独立大容量队列防丢包，并开启 24kHz/48kHz 高清语音协商；④ 全新 Tesla 原厂极简 UI（自动日夜同色）：将 39 个杂乱工程控件瘦身至首页 1 个无线总开关与设置 4 行分段控件，证书导入后永久收起，并明确提示首次连接可能需要先用有线（副驾手套箱 USB）完成配对、后续无需插线自动直连。",
   "compatibility": {
     "platforms": [
       "infoz"

@@ -1,6 +1,6 @@
 [package]
 name = "carplay-d"
-version = "1.0.13"
+version = "1.0.14"
 edition = "2024"
 license = "GPL-3.0-only"
 description = "PlaidBox pure-software offline-MFi wired & wireless Apple CarPlay daemon for Tesla INFOZ"

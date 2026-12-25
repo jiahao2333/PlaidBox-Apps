@@ -540,7 +540,7 @@ fn run_single_loopback(use_ncm: bool) -> Result<usize, String> {
 pub fn run_cli_selftest() -> Result<String, String> {
     let wired_frames = run_single_loopback(true).map_err(|e| format!("wired loopback failed: {e}"))?;
     let wireless_frames = run_single_loopback(false).map_err(|e| format!("wireless loopback failed: {e}"))?;
-    crate::media_ws::selftest_aac_decode().map_err(|e| format!("aac decode selftest failed: {e}"))?;
+    crate::media_ws::selftest_audio_pipeline().map_err(|e| format!("audio pipeline selftest failed: {e}"))?;
     crate::mdns_tesla::run_mdns_conflict_selftest().map_err(|e| format!("raw mdns conflict selftest failed: {e}"))?;
     crate::car_ap::selftest_dhcp_packet().map_err(|e| format!("routerless dhcp selftest failed: {e}"))?;
     Ok(format!(
