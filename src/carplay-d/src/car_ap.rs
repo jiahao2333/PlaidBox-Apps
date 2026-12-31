@@ -5,8 +5,8 @@
 //! Wi-Fi Station (client). If the car connects to the iPhone's own Personal Hotspot and hands that
 //! same SSID back over Bluetooth, iOS shuts down its Personal Hotspot AP to scan for itself.
 //!
-//! On Tesla AMD Ryzen (Qualcomm QCA6595 `cnss_pci` `phy0`):
-//!   - `phy0` supports Dual-MAC DBS STA+AP concurrency (`#{ managed } <= 2, #{ AP } <= 2, #channels <= 2`)
+//! On Tesla AMD Ryzen (Qualcomm QCA6595 `cnss_pci`; wiphy name is dynamic, e.g. `phy0`/`phy95`):
+//!   - the wiphy supports Dual-MAC DBS STA+AP concurrency (`#{ managed } <= 2, #{ AP } <= 2, #channels <= 2`)
 //!     and UNII-3 5GHz channels `149..165` (`5745..5825 MHz`, `33 dBm`, zero NO-IR/DFS).
 //!   - `/etc/connman/main*.conf` blacklists `ve-*` (`NetworkInterfaceBlacklist`), so naming our
 //!     virtual AP interface `ve-cp0` keeps ConnMan, `wlan0` (car Wi-Fi), and `eth0.2` (car 4G LTE)
@@ -83,8 +83,32 @@ impl CarSoftApStatus {
     }
 }
 
+/// Resolve the actual wireless wiphy name (e.g. `phy0` or `phy95`) at call time.
+///
+/// The wiphy index is dynamically assigned by the kernel/driver and can differ between
+/// boots or firmware versions (some INFOZ builds expose `phy95` instead of `phy0`), so it
+/// must never be hardcoded. Prefer the phy backing `wlan0`; fall back to the first
+/// `/sys/class/ieee80211/phy*` entry if `wlan0` is not present.
+pub fn wireless_phy_name() -> Option<String> {
+    if let Ok(target) = fs::read_link("/sys/class/net/wlan0/phy80211") {
+        if let Some(name) = target.file_name().and_then(|n| n.to_str()) {
+            if name.starts_with("phy") && Path::new("/sys/class/ieee80211").join(name).exists() {
+                return Some(name.to_owned());
+            }
+        }
+    }
+    let mut phys: Vec<String> = fs::read_dir("/sys/class/ieee80211")
+        .ok()?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.starts_with("phy"))
+        .collect();
+    phys.sort();
+    phys.into_iter().next()
+}
+
 pub fn is_softap_supported() -> bool {
-    Path::new("/sys/class/ieee80211/phy0").exists()
+    wireless_phy_name().is_some()
         && Path::new("/usr/sbin/iw").exists()
         && system_dbus_socket_path().is_some()
 }
@@ -903,8 +927,11 @@ impl CarSoftApManager {
             return Err("车载热点名称为空或密码不足 8 位".to_owned());
         }
         if !is_softap_supported() {
-            return Err("当前车机硬件未暴露 phy0 / iw，无法创建内置 5GHz 虚拟热点".to_owned());
+            return Err("当前车机未发现无线 phy / iw / D-Bus，无法创建内置 5GHz 虚拟热点".to_owned());
         }
+        let Some(phy) = wireless_phy_name() else {
+            return Err("当前车机未发现无线 phy，无法创建内置 5GHz 虚拟热点".to_owned());
+        };
 
         let mut g = self.inner.lock();
         if let Some(ref cur) = *g {
@@ -977,16 +1004,16 @@ impl CarSoftApManager {
 
             let created = run_cmd(
                 "/usr/sbin/iw",
-                &["phy", "phy0", "interface", "add", CAR_AP_IFACE, "type", "managed", "addr", &ap_mac_str],
+                &["phy", phy.as_str(), "interface", "add", CAR_AP_IFACE, "type", "managed", "addr", &ap_mac_str],
             ) || run_cmd(
                 "/usr/sbin/iw",
-                &["phy", "phy0", "interface", "add", CAR_AP_IFACE, "type", "managed"],
+                &["phy", phy.as_str(), "interface", "add", CAR_AP_IFACE, "type", "managed"],
             ) || run_cmd(
                 "/usr/sbin/iw",
-                &["phy", "phy0", "interface", "add", CAR_AP_IFACE, "type", "__ap"],
+                &["phy", phy.as_str(), "interface", "add", CAR_AP_IFACE, "type", "__ap"],
             );
             if !created {
-                last_cfg_err = Some("iw phy0 创建虚拟热点网卡 ve-cp0 失败".to_owned());
+                last_cfg_err = Some(format!("iw phy {phy} 创建虚拟热点网卡 ve-cp0 失败"));
                 continue;
             }
             let _ = run_cmd("/sbin/sysctl", &["-w", "net.ipv6.conf.ve-cp0.disable_ipv6=0"]);
