@@ -75,17 +75,17 @@ jobs:
               print(f"BINARY_AUDIT_PASS [{name}]: max_glibc=GLIBC_{max_v[0]}.{max_v[1]}, bad_isa=0")
           PY
 
-      - name: Set up Go 1.24 for Static Multicall Tailscale Build
+      - name: Set up Go 1.27.4 for Static Multicall Tailscale Build
         uses: actions/setup-go@v5
         with:
-          go-version: '1.24'
+          go-version: '1.27.4'
           cache: false
 
-      - name: Cache Static Tailscale Binary (v1.82.5, x86-64-v1)
+      - name: Cache Static Tailscale Binary (v1.106.7, x86-64-v1)
         uses: actions/cache@v4
         with:
           path: /tmp/ts-ci-bin/tailscaled
-          key: apps-tailscale-multicall-v1.82.5-amd64-v1
+          key: apps-tailscale-multicall-v1.106.7-amd64-v1
 
       - name: Cache Static Rust carplay-d Binary (x86_64-musl)
         uses: actions/cache@v4

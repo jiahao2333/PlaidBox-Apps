@@ -5,7 +5,7 @@
 set -euo pipefail
 
 OUT_BIN="${1:-apps/tailscale.vpn/bin/tailscaled}"
-TS_TAG="${TS_TAG:-v1.82.5}"
+TS_TAG="${TS_TAG:-v1.106.7}"
 OUT_ABS="$(mkdir -p "$(dirname "$OUT_BIN")" && cd "$(dirname "$OUT_BIN")" && pwd)/$(basename "$OUT_BIN")"
 
 if [ -x "$OUT_ABS" ] && [ "${FORCE_REBUILD:-0}" != "1" ]; then
