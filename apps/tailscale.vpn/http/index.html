@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>Tailscale 异地组网 v1.0.2</title>
+<title>Tailscale 异地组网 v1.0.3</title>
 <script src="./appstore-bridge.js"></script>
 <script src="./qrcode.js"></script>
 <style>
@@ -95,7 +95,7 @@
 <body>
   <div class="head">
     <div>
-      <h1 style="margin:0;font-size:20px;">Tailscale 异地组网 <span class="mono" style="font-size:13px;color:var(--mut);">v1.0.2</span></h1>
+      <h1 style="margin:0;font-size:20px;">Tailscale 异地组网 <span class="mono" style="font-size:13px;color:var(--mut);">v1.0.3</span></h1>
       <div class="hint" id="engineDesc">正在检测内置纯静态 tailscaled 原生引擎...</div>
     </div>
     <span class="badge b-off" id="stBadge">读取中...</span>
@@ -161,6 +161,12 @@
           </div>
         </div>
         <div class="opt-group">
+          <div class="opt-lbl">UDP 监听端口（--port，默认 41642，避开同网 41641 NAT 冲突）</div>
+          <div class="row" style="margin-top:0;">
+            <input id="portIn" class="mono" type="number" min="1024" max="65535" placeholder="41642" onfocus="editingCfg=true" oninput="editingCfg=true">
+          </div>
+        </div>
+        <div class="opt-group">
           <div class="opt-lbl">免扫码 Auth Key（可选，一次性使用不落盘明文）</div>
           <div class="row" style="margin-top:0;">
             <input id="keyIn" class="mono" type="password" maxlength="128" placeholder="tskey-auth-..." onfocus="editingCfg=true" oninput="editingCfg=true">
@@ -209,10 +215,10 @@ let cur = {
   enabled:false, online:false, show_topbar:true, virtual_ip:'', virtual_ip6:'',
   dns_name:'', tailnet:'', backend_state:'Stopped', auth_url:'',
   ts_version:'', tun_mode:'kernel-tun', hostname:'tesla-car', login_server:'',
-  enable_ssh:true, accept_routes:true, accept_dns:false,
+  enable_ssh:true, accept_routes:true, accept_dns:false, listen_port:41642, net_optimize:true,
   peers:[], style:{}, tun_available:false, tailscale_bin_found:false
 };
-let draftFeats = { enable_ssh:true, accept_routes:true, accept_dns:false };
+let draftFeats = { enable_ssh:true, accept_routes:true, accept_dns:false, net_optimize:true };
 let editingCfg = false;
 let editingLabel = false;
 let busyAction = false;
@@ -259,7 +265,8 @@ function renderFeatPills() {
   const items = [
     ['enable_ssh', 'Tailscale SSH (--ssh)'],
     ['accept_routes', '接收子网路由 (--accept-routes)'],
-    ['accept_dns', '接管 MagicDNS（默认关·护原车DNS）']
+    ['accept_dns', '接管 MagicDNS（默认关·护原车DNS）'],
+    ['net_optimize', '车载低延迟网络调优（关 Wi-Fi 省电 + 缓冲优化）']
   ];
   document.getElementById('featRow').innerHTML = items.map(([k, lbl]) =>
     `<button class="opt-pill ${draftFeats[k] ? 'sel' : ''}" onclick="toggleFeat('${k}')">${draftFeats[k] ? '✓ ' : ''}${lbl}</button>`
@@ -338,12 +345,13 @@ function render(d) {
     : '';
 
   document.getElementById('engineDesc').textContent = d.tailscale_bin_found
-    ? `原生引擎：内置官方二合一纯静态 tailscaled ${d.ts_version || '1.82.5'} (${d.tun_mode === 'kernel-tun' ? '/dev/net/tun tailscale0' : 'userspace-tun'})`
+    ? `原生引擎：内置官方二合一纯静态 tailscaled ${d.ts_version || '1.106.7'} (${d.tun_mode === 'kernel-tun' ? '/dev/net/tun tailscale0' : 'userspace-tun'})`
     : '内置官方 tailscaled 二进制被内核 XPin 拦截（请先在车机开发终端确认权限）';
 
   const diagItems = [
-    ['引擎', d.tailscale_bin_found ? ('tailscaled ' + (d.ts_version || '1.82.5')) : '内核拦截', d.tailscale_bin_found],
+    ['引擎', d.tailscale_bin_found ? ('tailscaled ' + (d.ts_version || '1.106.7')) : '内核拦截', d.tailscale_bin_found],
     ['网卡模式', d.tun_mode === 'kernel-tun' ? '内核 /dev/net/tun' : '用户态 userspace-tun', d.tailscale_bin_found],
+    ['UDP 端口', String(d.listen_port || 41642), true],
     ['状态', d.backend_state || 'Stopped', d.backend_state === 'Running'],
     ['控制端', d.login_server ? '自建 Headscale' : '官方 Tailscale', true]
   ];
@@ -371,14 +379,15 @@ function render(d) {
         <b>${p.hostname || 'unknown'}</b>
         <span class="hint" style="margin-left:6px;">${p.os || ''}</span>
       </div>
-      <div class="mono" style="font-size:12px;">${p.ip || '--'} <span class="hint">${p.relay ? '(' + p.relay + ')' : ''}</span></div>
+      <div class="mono" style="font-size:12px;">${p.ip || '--'} <span class="hint">${p.cur_addr ? '(直连)' : (p.relay ? '(' + p.relay + ')' : '')}</span></div>
     </div>
   `).join('') : '<div class="hint">暂无同网节点，扫码登录成功后将自动显示。</div>';
 
   if (!editingCfg) {
     if (document.activeElement !== document.getElementById('hostIn')) document.getElementById('hostIn').value = d.hostname || 'tesla-car';
     if (document.activeElement !== document.getElementById('srvIn')) document.getElementById('srvIn').value = d.login_server || '';
-    draftFeats = { enable_ssh: d.enable_ssh !== false, accept_routes: d.accept_routes !== false, accept_dns: d.accept_dns === true };
+    if (document.activeElement !== document.getElementById('portIn')) document.getElementById('portIn').value = String(d.listen_port || 41642);
+    draftFeats = { enable_ssh: d.enable_ssh !== false, accept_routes: d.accept_routes !== false, accept_dns: d.accept_dns === true, net_optimize: d.net_optimize !== false };
     renderFeatPills();
   }
   renderStyleStudio(d.style);
@@ -424,6 +433,12 @@ async function applyConfigAndUp() {
   const hostname = document.getElementById('hostIn').value.trim().replace(/[^A-Za-z0-9-]/g, '') || 'tesla-car';
   const login_server = document.getElementById('srvIn').value.trim();
   const auth_key = document.getElementById('keyIn').value.trim();
+  const rawPort = document.getElementById('portIn').value.trim();
+  const listen_port = rawPort ? Number(rawPort) : 41642;
+  if (!Number.isInteger(listen_port) || listen_port < 1024 || listen_port > 65535) {
+    document.getElementById('msgBox').textContent = 'UDP 监听端口须为 1024~65535 之间的整数';
+    return;
+  }
   if (login_server && !/^https?:\/\//.test(login_server)) {
     document.getElementById('msgBox').textContent = '自定义 Headscale 地址必须以 https:// 或 http:// 开头';
     return;
@@ -435,9 +450,11 @@ async function applyConfigAndUp() {
     hostname,
     login_server,
     auth_key,
+    listen_port,
     enable_ssh: draftFeats.enable_ssh,
     accept_routes: draftFeats.accept_routes,
-    accept_dns: draftFeats.accept_dns
+    accept_dns: draftFeats.accept_dns,
+    net_optimize: draftFeats.net_optimize
   };
   const r = await runHelper('up-b64 ' + toB64(payload));
   busyAction = false;

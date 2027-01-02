@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tailscale L4 Backend Helper v1.0.2
+# Tailscale L4 Backend Helper v1.0.3
 # 100% Pure Native Combined Multicall Engine (tailscaled + tailscale CLI, static Go ELF, ZERO server relay).
 # Supports car-screen QR login, AuthKey, Headscale (--login-server), Tailscale SSH, subnet routes & Top-Bar Capsule.
 # Bash 3.2.57 compatible, AppArmor usr.bin.jq pure-pipe clean, zero Oniguruma jq regex, zero unguarded `[ ] &&`.
@@ -51,6 +51,7 @@ SVC_DIR="/run/appstore/services/tailscale.vpn"
 TS_SOCK="$SVC_DIR/tailscaled.sock"
 RUNTIME_FILE="$SVC_DIR/runtime.json"
 WAKE_FILE="$SVC_DIR/wake"
+PS_MARKER="$SVC_DIR/.ps_disabled"
 SB_FILE="/run/appstore/statusbar/tailscale.vpn.json"
 SW_FILE="/run/appstore/switches/tailscale.vpn.json"
 APP_TS_BIN="/opt/games/usr/appstore/webapps/tailscale.vpn/bin/tailscaled"
@@ -70,6 +71,8 @@ init_cfg() {
             enable_ssh: true,
             accept_routes: true,
             accept_dns: false,
+            listen_port: 41642,
+            net_optimize: true,
             style: {
                 label: "TS",
                 theme: "auto",
@@ -94,6 +97,8 @@ init_cfg() {
             | .enable_ssh = (if .enable_ssh == false then false else true end)
             | .accept_routes = (if .accept_routes == false then false else true end)
             | .accept_dns = (if .accept_dns == true then true else false end)
+            | .listen_port = (if ((.listen_port // 0) | type) == "number" and .listen_port >= 1024 and .listen_port <= 65535 then (.listen_port | floor) else 41642 end)
+            | .net_optimize = (if .net_optimize == false then false else true end)
             | .style = ({
                 label:"TS", theme:"auto", display_mode:"full", dot:"blue",
                 bg_color:"", text_color:"", border_color:"", radius:16,
@@ -141,18 +146,92 @@ stage_ts_bins() {
     return 1
 }
 
+get_listen_port() {
+    local p
+    p="$(jq -r '.listen_port // 41642' "$CFG_FILE" 2>/dev/null || echo 41642)"
+    case "$p" in ''|*[!0-9]*) p=41642 ;; esac
+    if [ "$p" -lt 1024 ] || [ "$p" -gt 65535 ]; then p=41642; fi
+    printf '%s' "$p"
+}
+
+get_net_optimize() {
+    local v
+    v="$(jq -r 'if .net_optimize == false then "false" else "true" end' "$CFG_FILE" 2>/dev/null || echo "true")"
+    if [ "$v" != "false" ]; then v="true"; fi
+    printf '%s' "$v"
+}
+
+ensure_wlan_no_ps() {
+    if [ "$(get_net_optimize)" != "true" ]; then return 0; fi
+    if command -v iw >/dev/null 2>&1 && ip link show wlan0 >/dev/null 2>&1; then
+        case "$(iw dev wlan0 get power_save 2>/dev/null || true)" in
+            *": on"*)
+                if iw dev wlan0 set power_save off 2>/dev/null; then
+                    touch "$PS_MARKER" 2>/dev/null || true
+                fi
+                ;;
+        esac
+    fi
+}
+
+restore_wlan_ps() {
+    if [ -f "$PS_MARKER" ]; then
+        if command -v iw >/dev/null 2>&1 && ip link show wlan0 >/dev/null 2>&1; then
+            iw dev wlan0 set power_save on 2>/dev/null || true
+        fi
+        rm -f "$PS_MARKER" 2>/dev/null || true
+    fi
+}
+
+apply_net_tune() {
+    if [ "$(get_net_optimize)" != "true" ]; then return 0; fi
+    ensure_wlan_no_ps
+    if command -v sysctl >/dev/null 2>&1; then
+        local kv
+        for kv in \
+            "net.core.rmem_max=7500000" \
+            "net.core.wmem_max=7500000" \
+            "net.core.rmem_default=524288" \
+            "net.core.wmem_default=524288" \
+            "net.core.netdev_max_backlog=4096" \
+            "net.ipv4.tcp_rmem=4096 262144 7500000" \
+            "net.ipv4.tcp_wmem=4096 65536 7500000" \
+            "net.ipv4.tcp_slow_start_after_idle=0" \
+            "net.ipv4.tcp_mtu_probing=1" \
+            "net.ipv4.tcp_fastopen=3" \
+            "net.ipv4.tcp_notsent_lowat=16384" \
+            "net.ipv4.udp_rmem_min=16384" \
+            "net.ipv4.udp_wmem_min=16384"; do
+            sysctl -q -w "$kv" 2>/dev/null || true
+        done
+    fi
+    if ip link show tailscale0 >/dev/null 2>&1; then
+        ip link set dev tailscale0 txqueuelen 1000 2>/dev/null || true
+    fi
+}
+
 apply_fw_rules() {
     if ! command -v iptables >/dev/null 2>&1; then return 0; fi
+    local ts_port
+    ts_port="$(get_listen_port)"
     iptables -w 2 -C INPUT -i tailscale+ -j ACCEPT 2>/dev/null || iptables -w 2 -I INPUT -i tailscale+ -j ACCEPT 2>/dev/null || true
     iptables -w 2 -C OUTPUT -o tailscale+ -j ACCEPT 2>/dev/null || iptables -w 2 -I OUTPUT -o tailscale+ -j ACCEPT 2>/dev/null || true
-    iptables -w 2 -C INPUT -p udp --dport 41641 -j ACCEPT 2>/dev/null || iptables -w 2 -I INPUT -p udp --dport 41641 -j ACCEPT 2>/dev/null || true
+    iptables -w 2 -C INPUT -p udp --dport "$ts_port" -j ACCEPT 2>/dev/null || iptables -w 2 -I INPUT -p udp --dport "$ts_port" -j ACCEPT 2>/dev/null || true
+    if [ "$ts_port" != "41641" ]; then
+        while iptables -w 2 -D INPUT -p udp --dport 41641 -j ACCEPT 2>/dev/null; do :; done
+    fi
 }
 
 clear_fw_rules() {
     if ! command -v iptables >/dev/null 2>&1; then return 0; fi
+    local ts_port
+    ts_port="$(get_listen_port)"
     iptables -w 2 -D INPUT -i tailscale+ -j ACCEPT 2>/dev/null || true
     iptables -w 2 -D OUTPUT -o tailscale+ -j ACCEPT 2>/dev/null || true
-    iptables -w 2 -D INPUT -p udp --dport 41641 -j ACCEPT 2>/dev/null || true
+    while iptables -w 2 -D INPUT -p udp --dport "$ts_port" -j ACCEPT 2>/dev/null; do :; done
+    if [ "$ts_port" != "41641" ]; then
+        while iptables -w 2 -D INPUT -p udp --dport 41641 -j ACCEPT 2>/dev/null; do :; done
+    fi
 }
 
 signal_service_wake() {
@@ -259,13 +338,15 @@ publish_surfaces() {
           '{app_id:$id, title:$tit, subtitle:$sub, enabled:$en, updated_at:$ts}' > "$sw_tmp"
     mv -f "$sw_tmp" "$SW_FILE"
 
-    local style_obj hostname login_srv en_ssh acc_routes acc_dns has_tun="false"
+    local style_obj hostname login_srv en_ssh acc_routes acc_dns listen_port net_opt has_tun="false"
     style_obj="$(jq -c '.style // {}' "$CFG_FILE" 2>/dev/null || echo '{}')"
     hostname="$(jq -r '.hostname // "tesla-car"' "$CFG_FILE" 2>/dev/null || echo "tesla-car")"
     login_srv="$(jq -r '.login_server // ""' "$CFG_FILE" 2>/dev/null || true)"
     en_ssh="$(jq -r 'if .enable_ssh == false then "false" else "true" end' "$CFG_FILE" 2>/dev/null || echo "true")"
     acc_routes="$(jq -r 'if .accept_routes == false then "false" else "true" end' "$CFG_FILE" 2>/dev/null || echo "true")"
     acc_dns="$(jq -r 'if .accept_dns == true then "true" else "false" end' "$CFG_FILE" 2>/dev/null || echo "false")"
+    listen_port="$(get_listen_port)"
+    net_opt="$(get_net_optimize)"
     if has_tun_dev; then has_tun="true"; fi
 
     local out_json
@@ -288,6 +369,8 @@ publish_surfaces() {
         --argjson esh "$en_ssh" \
         --argjson ar "$acc_routes" \
         --argjson ad "$acc_dns" \
+        --argjson lport "$listen_port" \
+        --argjson nopt "$net_opt" \
         --argjson peers "${peers_json:-[]}" \
         --argjson style "$style_obj" \
         --argjson has_tun "$has_tun" \
@@ -295,7 +378,7 @@ publish_surfaces() {
         --arg ts "$(date -Iseconds)" \
         '{
             ok: true,
-            version: "1.0.2",
+            version: "1.0.3",
             enabled: $en,
             online: $onl,
             show_topbar: $stb,
@@ -314,6 +397,8 @@ publish_surfaces() {
             enable_ssh: $esh,
             accept_routes: $ar,
             accept_dns: $ad,
+            listen_port: $lport,
+            net_optimize: $nopt,
             peers: $peers,
             style: $style,
             tun_available: $has_tun,
@@ -409,15 +494,24 @@ sync_runtime_and_topbar() {
     fi
 
     if [ "$en" = "true" ]; then
+        local nopt_now ts_port
+        nopt_now="$(get_net_optimize)"
         apply_fw_rules
+        if [ "$nopt_now" = "true" ]; then
+            ensure_wlan_no_ps
+        else
+            restore_wlan_ps
+        fi
         if ! pgrep -f "tailscaled.*$TS_SOCK" >/dev/null 2>&1; then
+            ts_port="$(get_listen_port)"
+            apply_net_tune
             rm -f "$TS_SOCK" 2>/dev/null || true
             nohup "$RUN_TSD_BIN" \
                 "--tun=$tun_arg" \
                 "--state=$TS_STATE" \
                 "--statedir=$TS_STATEDIR" \
                 "--socket=$TS_SOCK" \
-                --port=41641 \
+                "--port=${ts_port}" \
                 >/var/log/appstore-ts-daemon.log 2>&1 </dev/null &
             local i
             for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
@@ -426,6 +520,9 @@ sync_runtime_and_topbar() {
                 fi
                 sleep 0.25
             done
+            if [ "$nopt_now" = "true" ] && ip link show tailscale0 >/dev/null 2>&1; then
+                ip link set dev tailscale0 txqueuelen 1000 2>/dev/null || true
+            fi
         fi
 
         local st_json
@@ -460,6 +557,7 @@ sync_runtime_and_topbar() {
                     ip: ((.TailscaleIPs // []) | map(select(contains("."))) | .[0] // ""),
                     online: (.Online == true),
                     active: (.Active == true),
+                    cur_addr: (.CurAddr // ""),
                     relay: (.Relay // ""),
                     os: (.OS // "")
                 })] | sort_by((if .online then 0 else 1 end), .hostname) | .[0:12]
@@ -503,6 +601,7 @@ sync_runtime_and_topbar() {
         pkill -f "tailscaled.*$TS_SOCK" 2>/dev/null || true
         rm -f "$TS_SOCK" 2>/dev/null || true
         clear_fw_rules
+        restore_wlan_ps
         msg="Tailscale 原生守护已暂停"
     fi
 
@@ -524,6 +623,7 @@ case "$CMD" in
     s3-wake)
         en_now="$(jq -r 'if .enabled == true then "true" else "false" end' "$CFG_FILE" 2>/dev/null || echo "false")"
         if [ "$en_now" = "true" ]; then
+            apply_net_tune
             apply_fw_rules
             if ! pgrep -f "tailscaled.*$TS_SOCK" >/dev/null 2>&1 || ! timeout 3 "$RUN_TS_BIN" --socket="$TS_SOCK" status --json >/dev/null 2>&1; then
                 pkill -f "tailscaled.*$TS_SOCK" 2>/dev/null || true
@@ -561,7 +661,21 @@ case "$CMD" in
         opts_json="$(printf '%s' "$ARG" | openssl base64 -d -A 2>/dev/null || true)"
         if [ -n "$opts_json" ] && printf '%s' "$opts_json" | jq -e 'type == "object"' >/dev/null 2>&1; then
             prev_lsrv="$(jq -r '.login_server // ""' "$CFG_FILE" 2>/dev/null || true)"
+            prev_port="$(get_listen_port)"
             akey="$(printf '%s' "$opts_json" | jq -r '.auth_key // ""' 2>/dev/null || true)"
+            has_lport="$(printf '%s' "$opts_json" | jq -r 'if has("listen_port") then "true" else "false" end' 2>/dev/null || echo "false")"
+            if [ "$has_lport" = "true" ]; then
+                raw_lport="$(printf '%s' "$opts_json" | jq -r '.listen_port // ""' 2>/dev/null || true)"
+                case "$raw_lport" in ''|*[!0-9]*)
+                    jq -n '{ok:false, message:"UDP 监听端口范围须为 1024~65535"}'
+                    exit 1
+                    ;;
+                esac
+                if [ "$raw_lport" -lt 1024 ] || [ "$raw_lport" -gt 65535 ]; then
+                    jq -n '{ok:false, message:"UDP 监听端口范围须为 1024~65535"}'
+                    exit 1
+                fi
+            fi
             raw_hname="$(printf '%s' "$opts_json" | jq -r '.hostname // ""' 2>/dev/null || true)"
             clean_hname="$(printf '%s' "$raw_hname" | tr -cd 'A-Za-z0-9-' | sed -E 's/^-+//; s/-+$//' | cut -c1-32)"
             has_lsrv="$(printf '%s' "$opts_json" | jq -r 'if has("login_server") then "true" else "false" end' 2>/dev/null || echo "false")"
@@ -588,12 +702,28 @@ case "$CMD" in
                 | .enable_ssh = (if ($p | has("enable_ssh")) then ($p.enable_ssh == true) else .enable_ssh end)
                 | .accept_routes = (if ($p | has("accept_routes")) then ($p.accept_routes == true) else .accept_routes end)
                 | .accept_dns = (if ($p | has("accept_dns")) then ($p.accept_dns == true) else .accept_dns end)
+                | .listen_port = (if ($p | has("listen_port")) and (($p.listen_port | type) == "number") and $p.listen_port >= 1024 and $p.listen_port <= 65535 then ($p.listen_port | floor) else .listen_port end)
+                | .net_optimize = (if ($p | has("net_optimize")) then ($p.net_optimize == true) else .net_optimize end)
             ' "$CFG_FILE" > "$tmp" 2>/dev/null && [ -s "$tmp" ]; then
                 mv -f "$tmp" "$CFG_FILE"
             else
                 rm -f "$tmp"
                 jq -n '{ok:false, message:"保存 Tailscale 配置文件失败"}'
                 exit 1
+            fi
+            new_port="$(get_listen_port)"
+            if [ "$new_port" != "$prev_port" ]; then
+                if command -v iptables >/dev/null 2>&1; then
+                    while iptables -w 2 -D INPUT -p udp --dport "$prev_port" -j ACCEPT 2>/dev/null; do :; done
+                fi
+                pkill -f "tailscaled.*$TS_SOCK" 2>/dev/null || true
+                sleep 0.3
+                rm -f "$TS_SOCK" 2>/dev/null || true
+            fi
+            if [ "$(get_net_optimize)" = "true" ]; then
+                apply_net_tune
+            else
+                restore_wlan_ps
             fi
             new_lsrv="$prev_lsrv"
             if [ "$has_lsrv" = "true" ]; then new_lsrv="$clean_lsrv"; fi
@@ -644,7 +774,8 @@ case "$CMD" in
         fi
         pkill -f "tailscaled.*$TS_SOCK" 2>/dev/null || true
         clear_fw_rules
-        rm -f "$TS_SOCK" "$SB_FILE" "$SW_FILE" "$RUNTIME_FILE" "$WAKE_FILE"
+        restore_wlan_ps
+        rm -f "$TS_SOCK" "$SB_FILE" "$SW_FILE" "$RUNTIME_FILE" "$WAKE_FILE" "$PS_MARKER"
         jq -n '{ok:true, app_id:"tailscale.vpn", stopped:true}'
         ;;
     *)

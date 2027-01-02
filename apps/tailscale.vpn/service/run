@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tailscale L4 Companion Service v1.0.2
+# Tailscale L4 Companion Service v1.0.3
 # Lightweight native tailscaled supervisor with S3 wake recovery (ZERO server relay).
 set -uo pipefail
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
@@ -22,7 +22,7 @@ cleanup() {
 }
 trap cleanup TERM INT EXIT
 
-echo "[tailscale.vpn] native L4 companion service v1.0.2 started (pid=$$ ppid=$PPID uid=$(id -u))"
+echo "[tailscale.vpn] native L4 companion service v1.0.3 started (pid=$$ ppid=$PPID uid=$(id -u))"
 LAST_TS="$(date +%s)"
 while true; do
     NOW_TS="$(date +%s)"

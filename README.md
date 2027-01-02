@@ -94,7 +94,7 @@ PlaidBox-Apps/
 bash scripts/build_cockpit_bin.sh
 bash scripts/build_toolbox_bin.sh
 
-# 2) 编译 tailscale.vpn 静态 Go Multicall 引擎（需要 Go 1.24+）
+# 2) 编译 tailscale.vpn 静态 Go Multicall 引擎（当前锁定 Tailscale v1.106.7，需要 Go 1.27.4+）
 bash scripts/build_tailscale_bin.sh
 
 # 3) 编译 carplay.native 静态 Rust musl 引擎（Linux x86_64 + musl-tools，或 macOS 下使用 tesla-builder Docker）

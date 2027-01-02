@@ -17,7 +17,7 @@
     "subtitle_off": "已暂停组网",
     "default_enabled": false
   },
-  "version": "1.0.2",
+  "version": "1.0.3",
   "glyph": "TS",
   "color": "linear-gradient(135deg,#4f46e5,#0ea5e9)",
   "permission_level": "L4",
@@ -57,5 +57,5 @@
     ],
     "cpuid_dispatched_elf": true
   },
-  "changelog": "v1.0.2 修复 2026.26.300.12 等固件自带 jq 未编译 ONIGURUMA 正则库导致点击「保存并启动」报错无法连接自建 Headscale 的问题（#17）；同时优化自建服务器（含非标端口）切换时的自动注销重连、异步 12s 握手窗口及 TLS/端口异常诊断提示。"
+  "changelog": "v1.0.3 升级内置 Tailscale multicall 引擎至官方 v1.106.7（Linux x86_64 / GOAMD64=v1 / CGO_ENABLED=0 静态构建，满足 Peer Relay 客户端要求）；新增默认 UDP 41642 监听端口（可在界面自定义）以避开同局域网设备 41641 NAT 映射碰撞，新增可逆的车载低延迟网络调优开关（关闭 wlan0 Wi-Fi 省电、扩大 WireGuard UDP/TCP 缓冲、启用 PMTUD 与降低 bufferbloat，S3 唤醒自动恢复并在停用/卸载时还原 Wi-Fi 省电状态），以及对端直连/中继状态标识。"
 }
